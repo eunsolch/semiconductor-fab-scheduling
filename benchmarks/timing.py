@@ -3,8 +3,8 @@
     python -m benchmarks.timing --out artifacts/timing.json     # about 45 minutes; mains power, and no other programs
 
 The problems are planning problems of the pilot seeds at minute 0, cut to a number of operations. One after the other, each is solved
-with one worker (as in the experiments, with several limits of work) and with eight workers for the same time. Only here time is a
-result, so only here the computer has to be quiet.
+with one worker (as in the experiments, with several limits of work), with one worker but without the search in neighbourhoods of this
+project, and with eight workers for the time of "work 2". Only here time is a result, so only here the computer has to be quiet.
 """
 from __future__ import annotations
 
@@ -22,8 +22,17 @@ from fab_scheduling.rescheduling import Solver, problem_of, results, value_of
 from fab_scheduling.scenarios import FACTORIES, Case, make
 from fab_scheduling.simulator import Observation, SimulationError, Simulator, project
 
-SIZES, WORK, SEEDS = (10, 25, 50, 100, 200, 400), (0.5, 2.0, 8.0), (1000, 1001, 1002)
+SIZES, SEEDS = (10, 25, 50, 100, 200, 400), (1000, 1001, 1002)
+SETTINGS = ("work 0.5", "work 2", "work 8", "CP-SAT alone, work 2", "eight workers")
 KIND, LOTS = "busy", 100
+
+
+def limits_of(setting: str, seconds: float = 1.0) -> Limits:
+    """``seconds`` counts only for eight workers, whose work cannot be repeated exactly."""
+    if setting == "eight workers":
+        return Limits(work=10**6, seconds=max(1.0, seconds), workers=8)
+    work = float(setting.split()[-1])
+    return Limits(work=work, complete=1.0) if "alone" in setting else Limits(work=work)
 
 
 class _Stop:
@@ -59,19 +68,18 @@ def measure(out: Path, wait: float = 5.0) -> None:
             for factory in FACTORIES:
                 for seed in SEEDS:
                     problem, rule = first_problem(factory, seed, operations)
-                    limits = [Limits(work=w) for w in WORK]
-                    seconds = []
-                    for limit in [*limits, None]:
-                        limit = limit or Limits(work=10**6, seconds=max(1.0, seconds[1]), workers=8)  # as long as one worker with work 2
+                    seconds = {}
+                    for setting in SETTINGS:
+                        limit = limits_of(setting, seconds.get("work 2", 1.0))
                         time.sleep(wait)
                         heat = machine.thermal_state()
                         answer = solver(problem, limit)
-                        seconds.append(answer.seconds)
-                        found["rows"].append({"factory": factory, "seed": seed, "operations": problem.operations, "asked": operations, "workers": limit.workers, "work_limit": limit.work if limit.workers == 1 else None, "rule": rule, "value": answer.value, "bound": answer.bound,
+                        seconds[setting] = answer.seconds
+                        found["rows"].append({"factory": factory, "seed": seed, "operations": problem.operations, "asked": operations, "setting": setting, "rule": rule, "value": answer.value, "bound": answer.bound,
                                               "gap": answer.gap, "status": answer.status, "seconds": round(answer.seconds, 3), "work": round(answer.work, 3), "steps": answer.steps, "fault": answer.fault, "thermal": heat, "memory_mb": round(machine.memory_of(solver._process.pid))})
                     out.parent.mkdir(parents=True, exist_ok=True)
                     out.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
-                    print(f"{operations} {factory} {seed}: " + ", ".join(f"{r['value']} in {r['seconds']:.1f} s" for r in found["rows"][-4:]), flush=True)
+                    print(f"{operations} {factory} {seed}: " + ", ".join(f"{r['value']} in {r['seconds']:.1f} s" for r in found["rows"][-len(SETTINGS):]), flush=True)
 
 
 def main() -> None:

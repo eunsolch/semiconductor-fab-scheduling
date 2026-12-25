@@ -4,6 +4,7 @@ import pytest
 from benchmarks import report
 from benchmarks.collect import CASE, table
 from benchmarks.matrix import final, planning, sensitivity, spread
+from benchmarks.timing import SETTINGS, limits_of
 from fab_scheduling.experiments import DYNAMIC, LOOK_AHEAD, REFERENCE
 
 NUMBERS = ("on_time mean_tardiness max_tardiness mean_cycle_time p95_cycle_time flow_factor makespan observed throughput_per_day mean_wip unfinished_at_end bottleneck_queue bottleneck_wait utilization setup_share mean_batch ordinary_weighted_tardiness "
@@ -85,6 +86,17 @@ def test_the_smallest_difference_that_twenty_seeds_can_show(data):
 def test_the_figures_that_need_only_the_table_can_be_drawn(data, tmp_path):
     figures = pytest.importorskip("benchmarks.figures")
     pytest.importorskip("matplotlib")
-    data.timing = {"rows": [{"factory": "mini-fab", "asked": n, "workers": w, "work_limit": limit, "rule": 10, "value": 8, "gap": 0.5, "seconds": 1.0} for n in (10, 25) for w, limit in ((1, 0.5), (1, 2.0), (1, 8.0), (8, None))]}
+    data.timing = {"rows": [{"factory": f, "asked": n, "setting": s, "rule": 10, "value": 8, "gap": 0.5, "seconds": 1.0} for f in ("mini-fab", "synthetic") for n in (10, 25) for s in SETTINGS]}
+    assert report.timing_table(data).count("-20%") == 4 * len(SETTINGS)
     for draw in (figures.comparison, figures.methods, figures.delivery, figures.hidden, figures.solver):
         assert (tmp_path / draw(data, tmp_path)).stat().st_size > 10_000
+
+
+def test_the_solver_alone_has_the_work_of_the_experiments_and_no_other_search():
+    from benchmarks.timing import first_problem
+    from fab_scheduling.cpsat import solve
+
+    problem, rule = first_problem("mini-fab", 1000, 40)
+    alone, ours = solve(problem, limits_of("CP-SAT alone, work 2")), solve(problem, limits_of("work 2"))
+    assert alone.steps == 0 < ours.steps and abs(alone.work - ours.work) < 0.6 and max(alone.value, ours.value) <= rule
+    assert limits_of("eight workers", 3.0).seconds == 3.0 and limits_of("eight workers", 3.0).workers == 8

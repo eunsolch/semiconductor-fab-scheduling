@@ -19,6 +19,7 @@ from fab_scheduling.scenarios import FACTORIES, KINDS
 from .collect import middle, read_rows
 from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, SEEDS, SIZES, VARIANTS, cells, repeats
 from .stats import Comparison, compare, t_quantile
+from .timing import SETTINGS
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "docs/results"
@@ -259,13 +260,12 @@ def timing_table(data: Data) -> str:
     for asked in dict.fromkeys(r["asked"] for r in data.timing["rows"]):
         for factory in FACTORIES:
             row = [FACTORY[factory], str(asked)]
-            for workers, work in ((1, 0.5), (1, 2.0), (1, 8.0), (8, None)):
-                found = [r for r in data.timing["rows"] if (r["factory"], r["asked"], r["workers"], r["work_limit"]) == (factory, asked, workers, work)]
+            for setting in SETTINGS:
+                found = [r for r in data.timing["rows"] if (r["factory"], r["asked"], r["setting"]) == (factory, asked, setting)]
                 rule, value = sum(r["rule"] for r in found), sum(r["value"] for r in found)
                 row += [number(middle([r["seconds"] for r in found]), ".1f"), percent(value / rule - 1) if rule else "0%", number(middle([r["gap"] for r in found]), ".0%")]
             rows.append(row)
-    names = ("work 0.5", "work 2", "work 8", "eight workers")
-    return table(["Factory", "Operations", *(f"{n}: {what}" for n in names for what in ("seconds", "against the best rule", "gap"))], rows)
+    return table(["Factory", "Operations", *(f"{n}: {what}" for n in SETTINGS for what in ("seconds", "against the best rule", "gap"))], rows)
 
 
 def rules_table(data: Data) -> str:

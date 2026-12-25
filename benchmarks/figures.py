@@ -244,17 +244,17 @@ def solver(data: Data, out: Path) -> str:
     rows = data.timing["rows"]
     sizes = list(dict.fromkeys(r["asked"] for r in rows))
     fig, axes = _start(9.6, 3.8, 1, 3)
-    lines = ((1, 0.5, "#cfa8d0", "one worker, work 0.5"), (1, 2.0, "#b065b1", "one worker, work 2"), (1, 8.0, "#6b1f6c", "one worker, work 8"), (8, None, RULE, "eight workers, time of work 2"))
+    lines = {"work 0.5": ("#cfa8d0", "o"), "work 2": ("#b065b1", "o"), "work 8": ("#6b1f6c", "o"), "CP-SAT alone, work 2": (AHEAD, "^"), "eight workers": (RULE, "s")}
     for ax, title, get in ((axes[0], "Seconds", lambda f: middle([r["seconds"] for r in f])), (axes[1], "Against the best rule, %", lambda f: 100 * (sum(r["value"] for r in f) / max(1, sum(r["rule"] for r in f)) - 1)), (axes[2], "Median gap to the proven bound, %", lambda f: 100 * middle([r["gap"] for r in f]))):
-        for workers, work, colour, _ in lines:
-            ax.plot(range(len(sizes)), [get([r for r in rows if (r["asked"], r["workers"], r["work_limit"]) == (n, workers, work)]) for n in sizes], color=colour, marker="o" if workers == 1 else "s", markersize=5, linewidth=1.8)
+        for setting, (colour, marker) in lines.items():
+            ax.plot(range(len(sizes)), [get([r for r in rows if (r["asked"], r["setting"]) == (n, setting)]) for n in sizes], color=colour, marker=marker, markersize=5, linewidth=1.8)
         ax.set_xticks(range(len(sizes)), sizes)
         ax.set_xlabel("Operations in the problem")
         ax.set_title(title, loc="left", fontsize=10)
         _style(ax, "y")
     axes[0].set_yscale("log")
-    _legend(fig, [_mark(c, "o" if w == 1 else "s", name, "-") for w, _, c, name in lines])
-    return _save(fig, "The solver by the size of the problem", "Both factories, three planning problems each, one after the other on a quiet Apple M2.", out / "solver.png")
+    _legend(fig, [_mark(colour, marker, setting, "-") for setting, (colour, marker) in lines.items()])
+    return _save(fig, "The solver by the size of the problem", "Both factories, three planning problems each, one after the other on a quiet Apple M2. Eight workers had the time of \"work 2\".", out / "solver.png")
 
 
 def hidden(data: Data, out: Path) -> str:
