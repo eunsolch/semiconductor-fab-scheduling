@@ -1,4 +1,5 @@
 import hashlib
+import re
 from dataclasses import replace
 
 import pytest
@@ -72,4 +73,5 @@ def test_random_numbers_do_not_depend_on_the_computer():
     """The published schedules belong to exactly these problems. CI checks this on Linux and on macOS."""
     assert [Numbers(1, "a").whole(0, 999) for _ in range(2)] == [Numbers(1, "a").whole(0, 999)] * 2
     text = repr([(make(Case(f, "combined", 20, 1)).lots, make(Case(f, "combined", 20, 1)).breakdowns) for f in FACTORIES])
+    text = re.sub(r", inside=(True|False)", "", text)  # the field is younger than the checksum
     assert hashlib.sha256(text.encode()).hexdigest()[:16] == "d3fa40bc5a23993e"

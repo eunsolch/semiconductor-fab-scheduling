@@ -159,7 +159,7 @@ def make(case: Case) -> Scenario:
         first = draw.whole(0, len(factory.routes[product]) - 2)
         release = round((i - inside) * interval + draw.uniform(0, 0.5 * interval))
         first, release = (first, 0) if i < inside else (0, max(0, release))
-        lots.append(Lot(f"L{i:03}", product, release, _due(factory, product, first, release, flow), weight, first_step=first))
+        lots.append(Lot(f"L{i:03}", product, release, _due(factory, product, first, release, flow), weight, first_step=first, inside=i < inside))
     last = max(lot.release for lot in lots)
     if case.kind in ("urgent", "combined"):
         draw = Numbers(case.seed, case.factory, "urgent")

@@ -8,7 +8,7 @@ from fab_scheduling.model import RESTART, Breakdown, Lot, Run, Scenario, Trace, 
 from fab_scheduling.rules import RulePolicy
 from fab_scheduling.scenarios import Case, make
 from fab_scheduling.simulator import simulate
-from fab_scheduling.validator import recompute
+from fab_scheduling.validator import check, recompute
 
 from .test_simulator import policies, scenarios
 from .test_validator import LOTS, RUNS
@@ -74,6 +74,35 @@ def test_small_helpers():
 def test_the_busiest_group_follows_from_the_problem():
     assert busiest(make(Case("mini-fab", "normal", 40, 1))) == "lithography" and busiest(make(Case("mini-fab", "bottleneck", 40, 1))) == "implantation"
     assert busiest(make(Case("synthetic", "bottleneck", 40, 1))) == "lithography"
+
+
+@pytest.mark.parametrize("factory, inside", [("mini-fab", 12), ("synthetic", 18)])
+def test_lots_that_were_inside_at_minute_0_have_no_cycle_time(factory, inside):
+    """Also those that stand before their first step."""
+    scenario = make(Case(factory, "urgent", 50, 1000))
+    assert any(lot.inside and lot.first_step == 0 for lot in scenario.lots) and sum(lot.inside for lot in scenario.lots) == inside
+    trace = simulate(scenario, RulePolicy("FIFO"))
+    m, ends = measure(scenario, trace), recompute(scenario, trace)["completion"]
+    times = [ends[lot.name] - lot.release for lot in scenario.lots[inside:]]
+    assert m["whole_routes"] == len(times) == len(scenario.lots) - inside and m["mean_cycle_time"] == pytest.approx(sum(times) / len(times))
+
+
+def test_a_setup_ends_with_the_breakdown_that_destroys_it(little):
+    """L needs 5 minutes of setup from P1 to P2 and breaks after 2 of them. In the model, the change counts as made."""
+    s = Scenario("setup", 0, little, (Lot("a", "P", 0, 99, first_step=3), Lot("w", "P", 0, 99, first_step=1)), breakdowns=(Breakdown("L", 22, 8),), observed=100, interruption=RESTART)
+    runs = (Run("L", (("w", 1),), 0, 0, 20), Run("E2", (("w", 2),), 20, 0, 30), Run("L", (("a", 3),), 20, 5, 22, done=False), Run("L", (("a", 3),), 30, 0, 60), Run("L", (("w", 3),), 60, 0, 90), Run("E1", (("a", 4),), 60, 0, 75), Run("E1", (("w", 4),), 90, 0, 105))
+    assert check(s, Trace(runs, ())) == []
+    m = measure(s, Trace(runs, ()))
+    assert m["groups"]["litho"]["setup_share"] == pytest.approx(2 / 100) and m["setup_minutes"] == 2 and m["setups"] == 1
+
+
+def test_both_classes_of_lots_have_their_own_measures(little):
+    lots = (Lot("a", "P", 0, 20, first_step=4), Lot("b", "P", 5, 100, 2, first_step=4), Lot("u", "P", 10, 25, 10, urgent=True, first_step=4))
+    s = Scenario("classes", 0, little, lots, observed=50)
+    m = measure(s, simulate(s, RulePolicy("FIFO")))  # a from 0 to 15, u from 15 to 30, b from 30 to 45; all at the only group with work
+    assert (m["bottleneck"], m["bottleneck_wait"]) == ("etch", 10)
+    assert (m["ordinary"]["makespan"], m["ordinary"]["bottleneck_wait"], m["ordinary"]["max_tardiness"]) == (45, 12.5, 0)
+    assert (m["urgent"]["makespan"], m["urgent"]["bottleneck_wait"], m["urgent"]["mean_tardiness"]) == (30, 5, 5)
 
 
 def test_an_unfinished_schedule_has_no_metrics(by_hand):

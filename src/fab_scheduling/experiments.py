@@ -190,7 +190,8 @@ def run(jobs: Iterable[Job], out: Path, most: int = 4, *, seconds: float = SECON
         used = {j.settings.mark: asdict(j.settings) for j in waiting}
         file.write(json.dumps({"time": now(), "commit": version, "environment": machine.environment(), "jobs": total, "most": most, "settings": used}) + "\n")
     waiting.reverse()
-    before = {s: signal.signal(s, _raise) for s in (signal.SIGTERM, signal.SIGHUP)}  # so that no job is left behind
+    ends = [s for s in (signal.SIGTERM, signal.SIGHUP) if s == signal.SIGTERM or signal.getsignal(s) != signal.SIG_IGN]  # nohup ignores SIGHUP
+    before = {s: signal.signal(s, _raise) for s in ends}  # so that no job is left behind
     if sys.platform == "darwin":  # the Mac stays awake as long as this process lives
         os.spawnlp(os.P_NOWAIT, "caffeinate", "caffeinate", "-i", "-w", str(os.getpid()))
     try:
@@ -221,7 +222,7 @@ def run(jobs: Iterable[Job], out: Path, most: int = 4, *, seconds: float = SECON
                     while entry.number < len(entry.job.methods) and entry.connection.poll():
                         try:
                             write(entry, entry.connection.recv())
-                        except EOFError:
+                        except (EOFError, OSError):  # OSError: it ended in the middle of a message
                             break
                         entry.number, entry.since = entry.number + 1, time.monotonic()
                     if entry.number < len(entry.job.methods):

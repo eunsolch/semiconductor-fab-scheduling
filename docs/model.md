@@ -16,7 +16,7 @@ The simulator enforces them, and the [validator](../src/fab_scheduling/validator
 | **Release** | No step starts before the release of its lot. A part of the lots is already in the factory at minute 0, somewhere on its route |
 | **Maintenance** | Planned and known from the beginning. A run starts only if it would end before the next maintenance |
 | **Breakdowns** | A machine stops at once, whether it is working or not. **The lots stay in the machine, and the work goes on after the repair.** If maintenance comes in this extended time, the work stands still again |
-| **Variant "restart"** | Only for a sensitivity analysis: the breakdown destroys the work, and the lots wait again for the same step, on any eligible machine |
+| **Variant "restart"** | Only for a sensitivity analysis: the breakdown destroys the work, and the lots wait again for the same step, on any eligible machine. A setup that had begun counts as made |
 | **Events at the same minute** | Finished runs, machines that come back, machines that stop, new lots. Then the method decides, once |
 
 **Processing times are known exactly.** That favours every method that plans ahead. A sensitivity analysis lets the real times differ from the planned ones without anybody knowing.

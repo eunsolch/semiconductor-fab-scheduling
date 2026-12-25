@@ -1,7 +1,7 @@
 """What a schedule achieved, calculated from its runs. The simulator is not used here.
 
 Tardiness and on-time delivery count **every** lot, because each simulation goes on until all lots are finished. So do the waiting
-times. Cycle times count every lot with its whole route; lots that were already inside at minute 0 have only a part of it.
+times. Cycle times count the lots that came after minute 0 and so passed their whole route in the time of the simulation.
 Throughput, work in progress, utilization and queue lengths are measured from minute 0 to ``Scenario.observed``, the last planned
 release. This window is the same for every policy, and the lots that are unfinished at its end are counted.
 """
@@ -81,12 +81,13 @@ def busiest(scenario: Scenario) -> str:
 
 def _lots(lots, ends: dict[str, int], routes) -> dict:
     late = [max(0, ends[lot.name] - lot.due) for lot in lots]
-    whole = [lot for lot in lots if lot.first_step == 0]
+    whole = [lot for lot in lots if lot.first_step == 0 and not lot.inside]
     cycle = [ends[lot.name] - lot.release for lot in whole]
     raw = [sum(s.minutes for s in routes[lot.product]) for lot in whole]
     return {"lots": len(lots), "weighted_tardiness": sum(lot.weight * t for lot, t in zip(lots, late)), "mean_tardiness": sum(late) / len(lots), "max_tardiness": max(late),
             "on_time": sum(t == 0 for t in late) / len(lots), "whole_routes": len(whole), "mean_cycle_time": sum(cycle) / len(whole) if whole else None, "p95_cycle_time": percentile(cycle, 0.95) if whole else None,
-            "flow_factor": sum(c / r for c, r in zip(cycle, raw)) / len(whole) if whole else None}  # cycle time / pure processing time
+            "flow_factor": sum(c / r for c, r in zip(cycle, raw)) / len(whole) if whole else None,  # cycle time / pure processing time
+            "makespan": max(ends[lot.name] for lot in lots)}
 
 
 def measure(scenario: Scenario, trace: Trace) -> dict:
@@ -105,18 +106,24 @@ def measure(scenario: Scenario, trace: Trace) -> dict:
         own = [r for r in runs if r.start < end]
         groups[group] = {
             "utilization": (_inside([(r.start, r.end) for r in runs], end) - standing) / (end * len(names)),
-            "setup_share": _inside([(r.start, r.start + r.setup) for r in runs], end) / (end * len(names)), "down_share": sum(_inside(stops[n], end) for n in names) / (end * len(names)),
+            "setup_share": _inside([(r.start, min(r.end, r.start + r.setup)) for r in runs], end) / (end * len(names)), "down_share": sum(_inside(stops[n], end) for n in names) / (end * len(names)),
             "mean_queue": _inside([w for v in waits for w in v["waits"]], end) / end, "mean_wait": sum(b - a for v in waits for a, b in v["waits"]) / len(waits) if waits else None,
             "batch": sum(len(r.tasks) for r in own) / len(own) if own else None}
     inside = [(lot.release, ends[lot.name]) for lot in scenario.lots]
     urgent, ordinary = [lot for lot in scenario.lots if lot.urgent], [lot for lot in scenario.lots if not lot.urgent]
     main = busiest(scenario)
+
+    def of(lots) -> dict:
+        names = {lot.name for lot in lots}
+        there = [v for v in every if v["group"] == main and v["lot"] in names]
+        return {**_lots(lots, ends, factory.routes), "bottleneck_wait": sum(b - a for v in there for a, b in v["waits"]) / len(there) if there else None}
+
     return {
-        **_lots(scenario.lots, ends, factory.routes), "makespan": max(ends.values()), "total_cycle_time": sum(ends[lot.name] - lot.release for lot in scenario.lots),
-        "ordinary": _lots(ordinary, ends, factory.routes), "urgent": _lots(urgent, ends, factory.routes) if urgent else None,
+        **of(scenario.lots), "total_cycle_time": sum(ends[lot.name] - lot.release for lot in scenario.lots),
+        "ordinary": of(ordinary), "urgent": of(urgent) if urgent else None,
         "observed": end, "finished_in_window": sum(e <= end for e in ends.values()), "unfinished_at_end": sum(r <= end < e for r, e in inside), "throughput_per_day": sum(e <= end for e in ends.values()) / end * 1440,
-        "mean_wip": _inside(inside, end) / end, "groups": groups, "bottleneck": main, "bottleneck_queue": groups[main]["mean_queue"], "bottleneck_wait": groups[main]["mean_wait"],
-        "setups": sum(r.setup > 0 for r in trace.runs), "setup_minutes": sum(r.setup for r in trace.runs), "runs": len(trace.runs), "destroyed": sum(not r.done for r in trace.runs), "recovery": recovery(scenario, trace)}
+        "mean_wip": _inside(inside, end) / end, "groups": groups, "bottleneck": main, "bottleneck_queue": groups[main]["mean_queue"],
+        "setups": sum(r.setup > 0 for r in trace.runs), "setup_minutes": sum(min(r.setup, r.end - r.start) for r in trace.runs), "runs": len(trace.runs), "destroyed": sum(not r.done for r in trace.runs), "recovery": recovery(scenario, trace)}
 
 
 def recovery(scenario: Scenario, trace: Trace) -> dict | None:

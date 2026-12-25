@@ -32,7 +32,7 @@ class Step:
 
 @dataclass(frozen=True)
 class Lot:
-    """``first_step`` is above 0 for lots that are already in the factory at the start."""
+    """``inside`` marks the lots that are already in the factory at the start, before the step ``first_step``."""
 
     name: str
     product: str
@@ -41,6 +41,7 @@ class Lot:
     weight: int = 1
     urgent: bool = False  # nobody knows of an urgent lot before its release
     first_step: int = 0
+    inside: bool = False
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 import json
 import multiprocessing
 import os
+import signal
 import time
 from pathlib import Path
 
@@ -168,3 +169,33 @@ def test_nothing_goes_on_after_the_end_of_the_program(tmp_path):
     runner.terminate()
     runner.join(10)
     assert not _alive(child) and not runner.is_alive()
+
+
+def _half_a_message(job, connection):
+    os.write(connection.fileno(), (100_000).to_bytes(4, "big") + b"x" * 1000)
+    os._exit(9)
+
+
+def test_a_job_that_dies_while_it_sends_is_one_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiments, "_child", _half_a_message)
+    assert run([Job(CASE, ("FIFO", "EDD"), FEW)], tmp_path / "r.jsonl", 1, **CALM) == {"failed": 2}
+
+
+def _runner_with_nohup(folder):
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    _runner(folder)
+
+
+@pytest.mark.parametrize("start, goes_on", [(_runner, False), (_runner_with_nohup, True)])
+def test_a_closed_terminal_ends_a_run_unless_nohup_forbids_it(tmp_path, start, goes_on):
+    runner = multiprocessing.get_context("spawn").Process(target=start, args=(tmp_path,))
+    runner.start()
+    until = time.monotonic() + 20
+    while not (tmp_path / "pid").exists() and time.monotonic() < until:
+        time.sleep(0.05)
+    os.kill(runner.pid, signal.SIGHUP)
+    runner.join(3)
+    assert runner.is_alive() == goes_on
+    runner.terminate()
+    runner.join(10)
+    assert not runner.is_alive() and not _alive(int((tmp_path / "pid").read_text()))
