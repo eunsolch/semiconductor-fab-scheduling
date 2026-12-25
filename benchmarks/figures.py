@@ -40,10 +40,12 @@ def _style(ax, grid: str = "x") -> None:
     ax.tick_params(length=0)
 
 
-def _save(fig, title: str, note: str, path: Path, top: float = 0.9) -> str:
-    fig.suptitle(title, x=0.01, y=0.985, ha="left", va="top", fontsize=12)
-    fig.text(0.01, 0.012, note, ha="left", va="bottom", fontsize=7.5, color=MUTED)
-    fig.tight_layout(rect=(0, 0.045, 1, top))
+def _save(fig, title: str, note: str, path: Path) -> str:
+    """The title, below it the legend, then the axes, and at the bottom a note. All distances from the edge in inches."""
+    height = fig.get_figheight()
+    fig.text(0.01, 1 - 0.08 / height, title, ha="left", va="top", fontsize=12)
+    fig.text(0.01, 0.07 / height, note, ha="left", va="bottom", fontsize=7.5, color=MUTED)
+    fig.tight_layout(rect=(0, 0.22 / height, 1, 1 - (0.62 if fig.legends else 0.36) / height))
     fig.savefig(path, metadata={"Software": None})
     import matplotlib.pyplot as plt
 
@@ -51,8 +53,8 @@ def _save(fig, title: str, note: str, path: Path, top: float = 0.9) -> str:
     return path.name
 
 
-def _legend(fig, handles, count: int) -> None:
-    fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.995, 0.995), ncol=count, frameon=False, fontsize=8.5, handletextpad=0.5, columnspacing=1.4)
+def _legend(fig, handles) -> None:
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.003, 1 - 0.30 / fig.get_figheight()), ncol=len(handles), frameon=False, fontsize=8.5, handletextpad=0.5, columnspacing=1.4, borderaxespad=0)
 
 
 def _mark(colour, marker, label, line="", **more):
@@ -63,22 +65,22 @@ def _mark(colour, marker, label, line="", **more):
 
 def comparison(data: Data, out: Path) -> str:
     """The main result: change of the weighted tardiness with its interval."""
-    fig, axes = _start(9.6, 4.1, 1, 2, sharey=True)
+    fig, axes = _start(9.6, 5.4, 1, 2, sharex=True, sharey=True)
     for ax, factory in zip(axes, FACTORIES):
         for i, kind in enumerate(KINDS):
-            for shift, old, colour, marker in ((-0.16, data.best[factory][kind], RULE, "o"), (0.16, LOOK_AHEAD, AHEAD, "s")):
+            for shift, old, colour, marker, above in ((-0.16, data.best[factory][kind], RULE, "o", True), (0.16, LOOK_AHEAD, AHEAD, "s", False)):
                 c = data.against(factory, kind, old, confidence=CONFIDENCE)
                 ax.plot([100 * c.low / c.old, 100 * c.high / c.old], [i + shift] * 2, color=colour, linewidth=2, solid_capstyle="round")
                 ax.plot(100 * c.change, i + shift, marker=marker, color=colour, markersize=7, markeredgecolor="white")
-                ax.annotate(f"{100 * c.change:+.0f}%", (100 * c.change, i + shift), xytext=(0, 6), textcoords="offset points", ha="center", fontsize=7.5, color=INK)
+                ax.annotate(f"{100 * c.change:+.0f}%", (100 * c.change, i + shift), xytext=(0, 6 if above else -6), textcoords="offset points", ha="center", va="bottom" if above else "top", fontsize=7.5, color=INK)
         ax.axvline(0, color=MUTED, linewidth=1)
         ax.set_yticks(range(len(KINDS)), KINDS)
         ax.set_title(FACTORY[factory], loc="left", fontsize=10)
         ax.set_xlabel("Change of weighted tardiness with dynamic rescheduling, %")
         _style(ax)
-    axes[0].invert_yaxis()
-    _legend(fig, [_mark(RULE, "o", "against the best rule", "-"), _mark(AHEAD, "s", "against look-ahead (no solver)", "-")], 2)
-    return _save(fig, "Dynamic rescheduling with CP-SAT", f"Mean of {SEEDS[MAIN]} paired problems with {MAIN} lots. Lines: intervals of the main comparison ({CONFIDENCE:.1%}). Left of 0 is better.", out / "comparison.png", 0.88)
+    axes[0].set_ylim(len(KINDS) - 0.4, -0.6)
+    _legend(fig, [_mark(RULE, "o", "against the best rule", "-"), _mark(AHEAD, "s", "against look-ahead (no solver)", "-")])
+    return _save(fig, "Dynamic rescheduling with CP-SAT", f"Mean of {SEEDS[MAIN]} paired problems with {MAIN} lots. Lines: intervals of the main comparison ({CONFIDENCE:.1%}). Left of 0 is better.", out / "comparison.png")
 
 
 def methods(data: Data, out: Path) -> str:
@@ -106,8 +108,8 @@ def methods(data: Data, out: Path) -> str:
         ax.set_xlabel("Weighted tardiness / that of the best rule (logarithmic)")
         _style(ax)
     axes[0].invert_yaxis()
-    _legend(fig, [_mark(RULE, "o", "the five rules", alpha=0.55), _mark(AHEAD, "s", "look-ahead"), _mark("#7a7a7a", "v", "plan-order"), _mark("#7a7a7a", "^", "plan-priority"), _mark(NEW, "D", "dynamic"), _mark(INK, "x", "full knowledge")], 6)
-    return _save(fig, "All methods", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots; full knowledge: the first {REFERENCE_SEEDS}, against the rule on the same ones. Fixed plans and full knowledge: only where something unexpected happens.", out / "methods.png", 0.88)
+    _legend(fig, [_mark(RULE, "o", "the five rules", alpha=0.55), _mark(AHEAD, "s", "look-ahead"), _mark("#7a7a7a", "v", "plan-order"), _mark("#7a7a7a", "^", "plan-priority"), _mark(NEW, "D", "dynamic"), _mark(INK, "x", "full knowledge")])
+    return _save(fig, "All methods", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots; full knowledge: the first {REFERENCE_SEEDS}, against the rule on the same ones. Fixed plans and full knowledge: only where something unexpected happens.", out / "methods.png")
 
 
 def _bars(ax, scenario: Scenario, trace: Trace, end: int) -> None:
@@ -156,8 +158,8 @@ def gantt(data: Data, out: Path) -> str:
         _bars(ax, scenario, trace, 96 * 60)
         ax.set_title(f"{name}: weighted tardiness {r['weighted_tardiness']:,}, {r['on_time']:.0%} on time", loc="left", fontsize=10)
     axes[1].set_xlabel("Hours")
-    _legend(fig, [Patch(color=FIRST, label="first visit"), Patch(color=SECOND, label="second visit"), Patch(color=SETUP, label="setup"), Patch(color=STOP, label="maintenance"), Patch(facecolor="none", edgecolor="#c0392b", hatch="////", label="breakdown"), Patch(facecolor="white", edgecolor="#c0392b", label="with an urgent lot")], 6)
-    return _save(fig, "One problem, two schedules", f"Mini-Fab, combined, {MAIN} lots, seed {case.seed}, the first four days. A and B: furnaces for up to three lots. C and D: implantation. E: lithography.", out / "gantt.png", 0.9)
+    _legend(fig, [Patch(color=FIRST, label="first visit"), Patch(color=SECOND, label="second visit"), Patch(color=SETUP, label="setup"), Patch(color=STOP, label="maintenance"), Patch(facecolor="none", edgecolor="#c0392b", hatch="////", label="breakdown"), Patch(facecolor="white", edgecolor="#c0392b", label="with an urgent lot")])
+    return _save(fig, "One problem, two schedules", f"Mini-Fab, combined, {MAIN} lots, seed {case.seed}, the first four days. A and B: furnaces for up to three lots. C and D: implantation. E: lithography.", out / "gantt.png")
 
 
 def rescheduling(data: Data, out: Path) -> str:
@@ -184,8 +186,8 @@ def rescheduling(data: Data, out: Path) -> str:
         ax.invert_yaxis()
         _style(ax)
     axes[1].set_xlabel("Hours after the breakdown")
-    _legend(fig, [Patch(color=FIRST, label="same machine in both plans"), Patch(color=NEW, label="moved to another machine"), Patch(color=STOP, label="maintenance"), Patch(facecolor="none", edgecolor="#c0392b", hatch="////", label="expected repair")], 4)
-    return _save(fig, "A breakdown, and the plan before and after it", f"Mini-Fab, combined, {MAIN} lots, seed {e['seed']}: machine {e['machine']} stops {now / 60:.0f} hours after the start. Only the mean repair time is known.", out / "rescheduling.png", 0.88)
+    _legend(fig, [Patch(color=FIRST, label="same machine in both plans"), Patch(color=NEW, label="moved to another machine"), Patch(color=STOP, label="maintenance"), Patch(facecolor="none", edgecolor="#c0392b", hatch="////", label="expected repair")])
+    return _save(fig, "A breakdown, and the plan before and after it", f"Mini-Fab, combined, {MAIN} lots, seed {e['seed']}: machine {e['machine']} stops {now / 60:.0f} hours after the start. Only the mean repair time is known. Runs that began before are not shown.", out / "rescheduling.png")
 
 
 def queues(data: Data, out: Path) -> str:
@@ -213,9 +215,9 @@ def queues(data: Data, out: Path) -> str:
         ax.set_xlabel("Days")
         ax.set_ylabel("Lots that wait")
         ax.set_ylim(bottom=0)
-        ax.legend(frameon=False, fontsize=8.5, loc="upper left")
         _style(ax, "y")
-    return _save(fig, "The queue at the busiest group", f"Scenario combined, {lots} lots, mean of {SEEDS[lots]} problems, until the last planned release.", out / "queue.png", 0.9)
+    _legend(fig, [_mark(RULE, "", "the best rule of the pilot", "-"), _mark(NEW, "", "dynamic", "-")])
+    return _save(fig, "The queue at the busiest group", f"Scenario combined, {lots} lots, mean of {SEEDS[lots]} problems, until the last planned release.", out / "queue.png")
 
 
 def delivery(data: Data, out: Path) -> str:
@@ -228,13 +230,13 @@ def delivery(data: Data, out: Path) -> str:
                     value = scale * data.mean(factory, kind, method, name)
                     ax.bar(i + (k - 1) * 0.27, value, width=0.25, color=colour)
                     ax.annotate(f"{value:.0f}", (i + (k - 1) * 0.27, value), xytext=(0, 2), textcoords="offset points", ha="center", fontsize=7, color=INK)
-            ax.set_xticks(range(len(KINDS)), KINDS)
+            ax.set_xticks(range(len(KINDS)), KINDS, fontsize=8)
             ax.set_title(f"{FACTORY[factory]}: {title}", loc="left", fontsize=10)
             _style(ax, "y")
     from matplotlib.patches import Patch
 
-    _legend(fig, [Patch(color=RULE, label="best rule"), Patch(color=AHEAD, label="look-ahead"), Patch(color=NEW, label="dynamic")], 3)
-    return _save(fig, "Delivery and cycle time", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots. Cycle time: lots with their whole route.", out / "delivery.png", 0.92)
+    _legend(fig, [Patch(color=RULE, label="best rule"), Patch(color=AHEAD, label="look-ahead"), Patch(color=NEW, label="dynamic")])
+    return _save(fig, "Delivery and cycle time", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots. Cycle time: lots with their whole route.", out / "delivery.png")
 
 
 def solver(data: Data, out: Path) -> str:
@@ -251,30 +253,31 @@ def solver(data: Data, out: Path) -> str:
         ax.set_title(title, loc="left", fontsize=10)
         _style(ax, "y")
     axes[0].set_yscale("log")
-    _legend(fig, [_mark(c, "o" if w == 1 else "s", name, "-") for w, _, c, name in lines], 4)
-    return _save(fig, "The solver by the size of the problem", "Both factories, three planning problems each, one after the other on a quiet Apple M2.", out / "solver.png", 0.86)
+    _legend(fig, [_mark(c, "o" if w == 1 else "s", name, "-") for w, _, c, name in lines])
+    return _save(fig, "The solver by the size of the problem", "Both factories, three planning problems each, one after the other on a quiet Apple M2.", out / "solver.png")
 
 
 def hidden(data: Data, out: Path) -> str:
     """What is left if the real processing times differ from the planned ones."""
     fig, axes = _start(9.6, 3.6, 1, 2, sharey=True)
     for ax, kind in zip(axes, ("normal", "combined")):
-        for factory, colour, marker in (("mini-fab", RULE, "o"), ("synthetic", NEW, "D")):
+        for factory, colour, marker, aside in (("mini-fab", RULE, "o", -0.4), ("synthetic", NEW, "D", 0.4)):
             points = []
             for spread in (0, 0.1, 0.25):
                 old, new = (sensitive(data, factory, kind, {"spread": spread} if spread else {}, "", m, HIDDEN_SEEDS) for m in (data.best[factory][kind], DYNAMIC))
                 points.append(compare(old, new))
-            ax.plot([0, 10, 25], [100 * c.change for c in points], color=colour, marker=marker, linewidth=1.8, markersize=6, label=FACTORY[factory])
+            ax.plot([x + aside for x in (0, 10, 25)], [100 * c.change for c in points], color=colour, marker=marker, linewidth=1.8, markersize=6)
             for x, c in zip((0, 10, 25), points):
-                ax.plot([x, x], [100 * c.low / c.old, 100 * c.high / c.old], color=colour, linewidth=1, alpha=0.6)
+                ax.plot([x + aside] * 2, [100 * c.low / c.old, 100 * c.high / c.old], color=colour, linewidth=1, alpha=0.6)
         ax.axhline(0, color=MUTED, linewidth=1)
         ax.set_title(f"Scenario {kind}", loc="left", fontsize=10)
         ax.set_xticks([0, 10, 25], ["exact", "up to 10%", "up to 25%"])
+        ax.set_xlim(-2, 27)
         ax.set_xlabel("Hidden difference between real and planned times")
         _style(ax, "y")
     axes[0].set_ylabel("Change against the best rule, %")
-    axes[0].legend(frameon=False, fontsize=8.5)
-    return _save(fig, "Planning needs times that are right", f"Weighted tardiness of dynamic against the best rule, seeds 1 to {HIDDEN_SEEDS}, {MAIN} lots, 95% intervals without correction.", out / "hidden.png", 0.9)
+    _legend(fig, [_mark(RULE, "o", FACTORY["mini-fab"], "-"), _mark(NEW, "D", FACTORY["synthetic"], "-")])
+    return _save(fig, "If the real processing times differ from the planned ones", f"Weighted tardiness of dynamic against the best rule, seeds 1 to {HIDDEN_SEEDS}, {MAIN} lots, 95% intervals without correction.", out / "hidden.png")
 
 
 FIGURES = (comparison, methods, gantt, rescheduling, queues, delivery, solver, hidden)

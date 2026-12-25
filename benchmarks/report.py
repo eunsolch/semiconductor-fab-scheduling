@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
@@ -16,12 +17,12 @@ from fab_scheduling.rules import RULES
 from fab_scheduling.scenarios import FACTORIES, KINDS
 
 from .collect import middle, read_rows
-from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, SIZES, cells, repeats
-from .stats import Comparison, compare
+from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, SEEDS, SIZES, VARIANTS, cells, repeats
+from .stats import Comparison, compare, t_quantile
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "docs/results"
-PAGES = ("README.md", "docs/results/README.md")
+PAGES = ("README.md", "docs/protocol.md", "docs/results/README.md")
 FACTORY = {"mini-fab": "Mini-Fab", "synthetic": "Synthetic"}
 SURPRISES = tuple(k for k in KINDS if k not in CALM)
 CONFIDENCE = 1 - 0.05 / 12  # of the main comparison
@@ -277,6 +278,54 @@ def rules_table(data: Data) -> str:
             for rule, s in chosen(factory, kind).rules.items():
                 rows.append([FACTORY[factory], kind, f"**{rule}**" if data.best[factory][kind] == rule else rule, patience(s.setup_patience), patience(s.batch_patience), "yes" if s.by_weight else "no", f"{s.look_ahead:g} / {s.flow_factor:g}" if rule == "ATC" else ""])
     return table(["Factory", "Scenario", "Rule (best one in bold)", "Patience before a setup, minutes", "Patience for a fuller batch, minutes", "Heavy lots first", "ATC: look-ahead / flow factor"], rows)
+
+
+def pilot(data: Data, name: str) -> dict[tuple, dict[int, dict]]:
+    """The runs of a pilot by factory, scenario, method and label, and then by seed."""
+    found: dict[tuple, dict[int, dict]] = {}
+    for r in read_rows(data.folder / f"pilot_{name}.csv"):
+        if r["status"] != "completed":
+            raise ValueError(f"pilot {name}: {r['key']} is not complete")
+        found.setdefault((r["factory"], r["kind"], r["method"], r["label"]), {})[r["seed"]] = r
+    return found
+
+
+VARIANT = {"": "**start:** window 1,440, work 2, every 480 minutes", "window960": "window 960", "window2880": "window 2,880, at most 240 operations", "work1": "work 1", "work4": "work 4", "interval240": "every 240 minutes", "interval960": "every 960 minutes"}
+
+
+def planning_table(data: Data) -> str:
+    """Pilot: one setting of the optimization changed at a time."""
+    runs, places, rows = pilot(data, "planning"), [(f, k) for f in FACTORIES for k in ("busy", "combined")], []
+
+    def mean(place, label, name="weighted_tardiness"):
+        values = [r[name] for r in runs[*place, DYNAMIC, label].values()]
+        return sum(values) / len(values)
+
+    for label in ("", *VARIANTS):
+        ratio = sum(mean(p, label) / mean(p, "") for p in places) / len(places)
+        rows.append([VARIANT[label], *(number(mean(p, label)) for p in places), f"{ratio:.0%}", number(sum(mean(p, label, "seconds") for p in places) / len(places))])
+    return table(["Setting", *(f"{FACTORY[f]}, {k}" for f, k in places), "Mean ratio to the start", "Seconds for a run"], rows)
+
+
+def detectable(old: list[float], differences: list[float], seeds: int) -> float:
+    """Half of the interval of the main comparison with this many seeds, as a share of the old mean, if the spread is that of the pilot."""
+    middle_ = sum(differences) / len(differences)
+    spread = math.sqrt(sum((d - middle_) ** 2 for d in differences) / (len(differences) - 1))
+    return t_quantile(1 - (1 - CONFIDENCE) / 2, seeds - 1) * spread / math.sqrt(seeds) / (sum(old) / len(old))
+
+
+def spread_table(data: Data) -> str:
+    """Pilot: how large a difference has to be, so that the final seeds can show it."""
+    runs, rows = pilot(data, "spread"), []
+    for factory, kind in cells(MAIN):
+        rule = data.best[factory][kind]
+        values = {m: [r["weighted_tardiness"] for _, r in sorted(runs[factory, kind, m, ""].items())] for m in (rule, LOOK_AHEAD, DYNAMIC)}
+        row = [FACTORY[factory], kind, rule, number(sum(values[rule]) / len(values[rule]))]
+        for old in (rule, LOOK_AHEAD):
+            differences = [b - a for a, b in zip(values[old], values[DYNAMIC], strict=True)]
+            row += [percent(sum(differences) / sum(values[old])), number(detectable(values[old], differences, SEEDS[MAIN]), ".0%")]
+        rows.append(row)
+    return table(["Factory", "Scenario", "Best rule", "Its weighted tardiness", "dynamic against the rule", f"Interval with {SEEDS[MAIN]} seeds, plus or minus", "dynamic against look-ahead", f"Interval with {SEEDS[MAIN]} seeds, plus or minus"], rows)
 
 
 TABLES = {name.removesuffix("_table"): make for name, make in list(globals().items()) if name.endswith("_table") and name != "methods_table"} | {"methods": methods_table}

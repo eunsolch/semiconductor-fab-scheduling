@@ -1,6 +1,7 @@
 """From the raw results of the experiments to the published files.
 
     python -m benchmarks.collect artifacts/final.jsonl artifacts/sensitivity.jsonl --out docs/results
+    python -m benchmarks.collect artifacts/spread.jsonl --table docs/results/pilot_spread.csv    # a pilot: only the table of its runs
     python -m benchmarks.collect --check --out docs/results    # every published schedule again through the validator
 
 ``runs.csv`` has one row for each run, also for those that failed. ``schedules.jsonl.gz`` contains every schedule that was made with
@@ -127,12 +128,18 @@ def recheck(out: Path, every: int = 1) -> list[str]:
     return found
 
 
-def main() -> None:
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("raw", type=Path, nargs="*")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--table", type=Path)
     parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.table:
+        args.table.write_text(table([row(r) for r in sorted((r for path in args.raw for r in load(path)), key=lambda r: r["key"])]), encoding="utf-8")
+        return
+    if args.out is None:
+        parser.error("--out or --table is needed")
     if args.check:
         problems = recheck(args.out)
         print(*problems[:20], f"{len(problems)} problems", sep="\n")

@@ -35,3 +35,12 @@ def test_a_changed_schedule_is_noticed(tmp_path):
     with gzip.open(out / "schedules.jsonl.gz", "wt") as file:
         file.write(json.dumps(entry) + "\n")
     assert any("ends at" in p for p in recheck(out)) and any("other results" in p for p in recheck(out))
+
+
+def test_a_pilot_gives_only_a_table(tmp_path):
+    from benchmarks.collect import main
+
+    raw, out = tmp_path / "raw.jsonl", tmp_path / "pilot.csv"
+    run([Job(Case("mini-fab", "normal", 6, 1007), ("FIFO", "dynamic"), FEW, "note")], raw, 1, **CALM)
+    main([str(raw), "--table", str(out)])
+    assert [r["method"] for r in read_rows(out)] == ["FIFO", "dynamic"] and {p.name for p in tmp_path.iterdir()} == {"raw.jsonl", "raw.environment.jsonl", "pilot.csv"}

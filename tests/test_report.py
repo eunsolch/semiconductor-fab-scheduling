@@ -3,11 +3,11 @@ import pytest
 
 from benchmarks import report
 from benchmarks.collect import CASE, table
-from benchmarks.matrix import final, sensitivity
+from benchmarks.matrix import final, planning, sensitivity, spread
 from fab_scheduling.experiments import DYNAMIC, LOOK_AHEAD, REFERENCE
 
 NUMBERS = ("on_time mean_tardiness max_tardiness mean_cycle_time p95_cycle_time flow_factor makespan observed throughput_per_day mean_wip unfinished_at_end bottleneck_queue bottleneck_wait utilization setup_share mean_batch ordinary_weighted_tardiness "
-           "urgent_weighted_tardiness urgent_on_time recovery plans moved_share mean_shift from_solver median_gap proven median_plan_seconds longest_plan_seconds").split()
+           "seconds urgent_weighted_tardiness urgent_on_time recovery plans moved_share mean_shift from_solver median_gap proven median_plan_seconds longest_plan_seconds").split()
 
 
 def late(method: str, seed: int, label: str = "") -> int:
@@ -16,13 +16,15 @@ def late(method: str, seed: int, label: str = "") -> int:
     return {DYNAMIC: base // 2, LOOK_AHEAD: base // 2 + (-1) ** seed * (seed % 3 + 1), REFERENCE: base // 4}.get(method, base) + (3 if label else 0)
 
 
-def rows() -> list[dict]:
+def rows(plans=(final, sensitivity)) -> list[dict]:
     return [{"key": j.key(m), **{c: getattr(j.case, c) for c in CASE}, "label": j.label, "method": m, "status": "completed", "error": "", "weighted_tardiness": late(m, j.case.seed, j.label), "bottleneck": "E", "down_share": 0.0, "breakdowns": 2, "faults": 0, "braked": 0, "without_answer": 0, **dict.fromkeys(NUMBERS, 1.5)}
-            for jobs in (final(), sensitivity()) for j in jobs for m in j.methods]
+            for plan in plans for j in plan() for m in j.methods]
 
 
 def results(folder, found) -> report.Data:
     (folder / "runs.csv").write_text(table(found), encoding="utf-8")
+    (folder / "pilot_planning.csv").write_text(table(rows([planning])), encoding="utf-8")
+    (folder / "pilot_spread.csv").write_text(table(rows([spread])), encoding="utf-8")
     return report.Data(folder)
 
 
@@ -65,3 +67,24 @@ def test_the_tables_of_the_sensitivity_use_the_same_seeds_in_every_row(data):
     assert report.hidden_table(data).count("\n") == 1 + 2 * 6 and report.sensitivity_table(data).count("\n") == 1 + 2 * 11
     for table_, seeds in ((report.hidden_table(data), 10), (report.sensitivity_table(data), 5)):
         assert {line.split("|")[5].strip() for line in table_.splitlines()[2:]} == {f"{sum(late('ATC', s) for s in range(1, seeds + 1)) / seeds:,.0f}"}
+
+
+def test_the_pilot_compares_every_setting_on_the_same_seeds(data):
+    lines = [[c.strip() for c in line.split("|")[1:-1]] for line in report.planning_table(data).splitlines()[2:]]
+    assert len(lines) == 7 and all(len(line) == 7 for line in lines)
+    base = sum(late(DYNAMIC, s) for s in range(1000, 1004)) / 4
+    assert lines[0][1:5] == [f"{base:,.0f}"] * 4 and lines[0][5] == "100%" and all(line[1:5] == [f"{base + 3:,.0f}"] * 4 for line in lines[1:])
+
+
+def test_the_smallest_difference_that_twenty_seeds_can_show(data):
+    lines = [[c.strip() for c in line.split("|")[1:-1]] for line in report.spread_table(data).splitlines()[2:]]
+    assert len(lines) == 12 and all(line[4] == "-50%" for line in lines)
+    assert report.detectable([100.0] * 8, [90.0, 110.0] * 4, 20) == pytest.approx(3.2 * 10 * (8 / 7) ** 0.5 / 20**0.5 / 100, rel=0.02)
+
+
+def test_the_figures_that_need_only_the_table_can_be_drawn(data, tmp_path):
+    figures = pytest.importorskip("benchmarks.figures")
+    pytest.importorskip("matplotlib")
+    data.timing = {"rows": [{"factory": "mini-fab", "asked": n, "workers": w, "work_limit": limit, "rule": 10, "value": 8, "gap": 0.5, "seconds": 1.0} for n in (10, 25) for w, limit in ((1, 0.5), (1, 2.0), (1, 8.0), (8, None))]}
+    for draw in (figures.comparison, figures.methods, figures.delivery, figures.hidden, figures.solver):
+        assert (tmp_path / draw(data, tmp_path)).stat().st_size > 10_000
