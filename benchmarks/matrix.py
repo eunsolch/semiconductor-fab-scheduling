@@ -60,12 +60,13 @@ def final() -> Iterator[Job]:
                 yield from jobs_of(Case(factory, kind, size, seed))
 
 
+START = {"window": 1440, "most": 160, "work": 2.0, "interval": 480}  # of the pilot. settings.json contains what was chosen from it
 VARIANTS = {"window960": {"window": 960}, "window2880": {"window": 2880, "most": 240}, "work1": {"work": 1.0}, "work4": {"work": 4.0}, "interval240": {"interval": 240}, "interval960": {"interval": 960}}
 
 
 def planning() -> Iterator[Job]:
     for seed, (factory, kind) in itertools.product(PILOT, itertools.product(FACTORIES, ("busy", "combined"))):
-        case, settings = Case(factory, kind, MAIN, seed), chosen(factory, kind)
+        case, settings = Case(factory, kind, MAIN, seed), replace(chosen(factory, kind), **START)
         yield Job(case, SIMPLE, settings)
         yield Job(case, (DYNAMIC,), settings)
         for label, change in VARIANTS.items():
@@ -92,6 +93,8 @@ def sensitivity() -> Iterator[Job]:
             case, settings = Case(factory, "combined", MAIN, seed), chosen(factory, "combined")
             for label, change in (("work/4", {"work": settings.work / 4}), ("work*4", {"work": settings.work * 4}), ("interval/2", {"interval": settings.interval // 2}), ("interval*2", {"interval": settings.interval * 2})):
                 yield Job(case, (DYNAMIC,), replace(settings, **change), label)
+                if "interval" in change:  # look-ahead makes its plans at the same times
+                    yield Job(case, (LOOK_AHEAD,), replace(settings, **change), label)
 
 
 PLANS = {"planning": planning, "spread": spread, "final": final, "sensitivity": sensitivity}

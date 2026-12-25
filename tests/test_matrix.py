@@ -1,7 +1,9 @@
 from collections import defaultdict
 
-from benchmarks.matrix import CALM, MAIN, PLANS, SIZES, cells, final, repeats, sensitivity
-from fab_scheduling.experiments import DYNAMIC, METHODS, ORDER, PRIORITY, REFERENCE
+from benchmarks.collect import read_rows
+from benchmarks.matrix import CALM, MAIN, PLANS, SIZES, cells, final, planning, repeats, sensitivity, spread
+from benchmarks.report import RESULTS
+from fab_scheduling.experiments import DYNAMIC, LOOK_AHEAD, METHODS, ORDER, PRIORITY, REFERENCE
 from fab_scheduling.scenarios import FACTORIES, KINDS, make
 
 
@@ -49,3 +51,20 @@ def test_a_sensitivity_analysis_changes_one_thing_and_can_be_made():
         changed = [f for f in vars(base.case) if getattr(base.case, f) != getattr(j.case, f)] + [f for f in vars(base.settings) if getattr(base.settings, f) != getattr(j.settings, f)]
         assert len(changed) == 1, changed
         assert make(j.case).lots
+
+
+def test_look_ahead_gets_another_interval_together_with_dynamic():
+    """Otherwise the solver would be blamed or praised for the interval."""
+    found = defaultdict(set)
+    for j in sensitivity():
+        if j.label:
+            for m in j.methods:
+                found[j.label, m].add((j.case.factory, j.case.seed, j.settings.interval))
+    for label in ("interval/2", "interval*2"):
+        assert len(found[label, DYNAMIC]) == 10 and found[label, LOOK_AHEAD] == found[label, DYNAMIC]
+    assert not found["work/4", LOOK_AHEAD] and not found["work*4", LOOK_AHEAD]  # it has no solver
+
+
+def test_the_pilots_can_be_repeated_with_the_settings_of_that_time():
+    for name, plan in (("planning", planning), ("spread", spread)):
+        assert {r["key"]: r["settings"] for r in read_rows(RESULTS / f"pilot_{name}.csv")} == {j.key(m): j.settings.mark for j in plan() for m in j.methods}
