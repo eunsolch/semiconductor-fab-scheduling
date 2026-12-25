@@ -21,7 +21,7 @@ None of these sources gives due dates.
 [SMT2020](https://doi.org/10.1109/TSM.2020.3001933) by Kopp, Hassoun, Kalir and Mönch is the largest public model of a wafer fab: 105 tool groups, about a thousand machines, and routes of up to 583 steps. It can be [downloaded](https://p2schedgen.fernuni-hagen.de/downloads/simulation) without registration (110 MB). It was not used, for two reasons:
 
 - **Unclear terms.** The abstract calls it "open to public use", but neither the website nor the pages around it name a licence. Results that nobody else could check without the data would be of little value, and a published extract would need a permission that does not exist.
-- **Size.** Published simulations cover two years, including one year of warm-up. A part small enough for a constraint program on a laptop would be a different problem, chosen by me, and not an external validation.
+- **Size.** Published simulations cover two years, including one year of warm-up. A part small enough for a constraint program on a laptop would be a new problem, cut out for this project, and not an external validation.
 
 The [public test problems](../THIRD_PARTY.md#public-test-problems) with known optimal values are the external check of the constraint program instead.
 

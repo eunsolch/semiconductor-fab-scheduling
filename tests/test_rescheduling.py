@@ -14,6 +14,7 @@ from fab_scheduling.rescheduling import (
     Follower,
     PlanningPolicy,
     PlanSettings,
+    PriorityPolicy,
     Replan,
     Solver,
     as_plan,

@@ -19,9 +19,13 @@ The simulator enforces them, and the [validator](../src/fab_scheduling/validator
 | **Variant "restart"** | Only for a sensitivity analysis: the breakdown destroys the work, and the lots wait again for the same step, on any eligible machine |
 | **Events at the same minute** | Finished runs, machines that come back, machines that stop, new lots. Then the method decides, once |
 
-Scrapped lots, rework, sampling and yield are not modelled: every lot is finished. In the original Mini-Fab, a breakdown destroys the lot.
+**Processing times are known exactly.** That favours every method that plans ahead. A sensitivity analysis lets the real times differ from the planned ones without anybody knowing.
 
-**Due date** = release + raw processing time x a factor that is drawn for every lot. Weights of 1, 2 and 4 stand for 60%, 30% and 10% of the lots. Urgent lots have a weight of 10 and little time.
+Not modelled: scrapped lots (in the original Mini-Fab, a breakdown destroys the lot), rework, sampling, yield, and time limits between two steps.
+
+**Due date** = release + raw processing time of the steps that are left x a factor that is drawn for every lot: 1.4 to 3.0 in the Mini-Fab, where lots wait for full batches, 1.2 to 2.0 in the synthetic fab, and 1.2 to 1.5 for urgent lots. Weights of 1, 2 and 4 stand for 60%, 30% and 10% of the lots. Urgent lots have a weight of 10.
+
+**Lots at the start:** half of all lots, but at most 12 (Mini-Fab) or 18 (synthetic), are in the factory at minute 0, before a step drawn at random. The others are released at nearly even intervals.
 
 ## What a method knows
 
@@ -44,7 +48,7 @@ Source: slides of Arizona State University that cite Intel's specification of 19
 | Transport, limited buffers | 4 minutes, one lot at a time; 12 or 18 lots | **Left out** |
 | Due dates, weights | None | Added |
 
-**Why batches and setups had to stay.** With 84 lots per week, the furnaces need 89% of their time for full batches of three, but 105% for batches of 2.5. Lithography needs 92% without setups and 100% if every second run needs one of ten minutes. A model without batches and setups would leave out what makes this factory difficult.
+**Why batches and setups had to stay.** With 84 lots per week, the furnaces need 88% of their time for full batches of three, but 105% for batches of 2.5. Lithography needs 91% without setups and 100% if every second run needs one of ten minutes. A model without batches and setups would leave out what makes this factory difficult.
 
 **This is not a reproduction of the original benchmark,** and results cannot be compared with published ones.
 
@@ -54,7 +58,7 @@ Invented for this project: 14 machines in six groups (cleaning, deposition, ther
 
 ## Scenarios
 
-| Scenario | Load of the busiest group | Special |
+| Scenario | Planned arrivals, as a share of the capacity | Special |
 |---|---|---|
 | Normal | 80% | |
 | Busy | 92% | |
@@ -63,4 +67,6 @@ Invented for this project: 14 machines in six groups (cleaning, deposition, ther
 | Urgent | 80% | The lots of "normal", and 8% more that are urgent |
 | Combined | 80% | The lots of "normal", with both |
 
-The load is calculated with full batches, without setups, and without the time for maintenance. All random numbers come from the seed, with separate streams for lots, urgent lots and the breakdowns of each machine.
+The share is that of the busiest group, calculated with full batches, without setups, and without the time for maintenance. **The real load differs:** setups, breakdowns and urgent lots come on top, and with few lots the factory is not in a steady state. The [results](results/README.md#load) show what was reached.
+
+All random numbers come from the seed, with separate streams for lots, urgent lots, the breakdowns of each machine, and the hidden times.
