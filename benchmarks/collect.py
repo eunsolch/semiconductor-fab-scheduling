@@ -6,7 +6,8 @@
 
 ``runs.csv`` has one row for each run, also for those that failed. ``schedules.jsonl.gz`` contains every schedule that was made with
 the solver, because another computer may find other ones. The schedules of the rules and of look-ahead follow exactly from the
-problem, so their checksum is enough. ``plans.csv.gz`` has one row for each plan.
+problem, so their checksum is enough. ``plans.csv.gz`` has one row for each plan. All measures are calculated here again from the
+schedules, so a corrected measure needs no new runs, and every schedule passes the validator once more.
 """
 from __future__ import annotations
 
@@ -41,19 +42,24 @@ def middle(values: list[float]) -> float | None:
 
 def row(record: dict) -> dict:
     found = {"key": record["key"], **{c: record["case"][c] for c in CASE}, "label": record["label"], "method": record["method"], "status": record["status"], "error": record.get("error", "") or "; ".join(record.get("violations", []))}
-    if metrics := record.get("metrics"):
+    if record.get("metrics"):
+        scenario, trace = make(Case(**record["case"])), expand(record["schedule"])
+        metrics = measure(scenario, trace)
+        if any(metrics[name] != record["metrics"][name] for name in ("weighted_tardiness", "makespan")) or check(scenario, trace):
+            raise ValueError(f"{record['key']}: the schedule does not belong to the result, or breaks a rule")
         found |= {name: metrics[name] for name in TOTAL}
         main = metrics["groups"][metrics["bottleneck"]]
         found |= {"utilization": main["utilization"], "setup_share": main["setup_share"], "down_share": main["down_share"], "mean_batch": max((g["batch"] or 0 for g in metrics["groups"].values()), default=0)}
+        found |= {f"{name}_{group}": values[name] for group, values in metrics["groups"].items() for name in ("utilization", "setup_share", "down_share")}
         for kind in ("ordinary", "urgent"):
             part = metrics[kind] or {}
-            found |= {f"{kind}_{name}": part.get(name) for name in ("weighted_tardiness", "on_time", "mean_cycle_time")}
+            found |= {f"{kind}_{name}": part.get(name) for name in ("weighted_tardiness", "mean_tardiness", "max_tardiness", "on_time", "mean_cycle_time", "makespan", "bottleneck_wait")}
         recovery = metrics["recovery"] or {"breakdowns": 0, "mean_minutes": None}
         found |= {"breakdowns": recovery["breakdowns"], "recovery": recovery["mean_minutes"], "schedule": checksum(record["schedule"])}
     if plans := record.get("plans"):
         solved = [p for p in plans if p["status"]]
         found |= {"plans": record["stability"]["plans"], "moved_share": record["stability"]["moved_share"], "mean_shift": record["stability"]["mean_shift"], "calculations": len(plans), "from_solver": sum(p["chosen"] == "solver" for p in plans),
-                  "median_gap": middle([p["gap"] for p in solved if p["gap"] is not None]), "proven": sum(p["status"] == "OPTIMAL" for p in solved), "median_plan_seconds": middle([p["seconds"] for p in plans]), "longest_plan_seconds": max(p["seconds"] for p in plans),
+                  "median_gap": middle([p["gap"] for p in solved if p["gap"] is not None]), "proven": sum(p["status"] == "OPTIMAL" or p["gap"] == 0 for p in solved), "median_plan_seconds": middle([p["seconds"] for p in plans]), "longest_plan_seconds": max(p["seconds"] for p in plans),
                   "braked": sum(p["braked"] for p in plans), "faults": sum(bool(p["fault"]) for p in plans), "without_answer": sum(p["status"] in ("CRASHED", "TIMEOUT") or p["status"].startswith("ERROR") for p in plans)}
     return found | {"seconds": record.get("seconds"), "peak_mb": record.get("peak_mb"), "settings": record["settings"], "commit": record["commit"]}
 

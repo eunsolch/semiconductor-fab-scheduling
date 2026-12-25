@@ -1,6 +1,8 @@
 import json
 
-from benchmarks.collect import SOLVER, collect, read_rows, read_schedules, recheck
+import pytest
+
+from benchmarks.collect import SOLVER, collect, read_rows, read_schedules, recheck, row
 from fab_scheduling.experiments import METHODS, Job, load, run
 from fab_scheduling.scenarios import Case
 
@@ -22,6 +24,29 @@ def test_results_survive_the_way_into_the_published_files(tmp_path):
     before = {p.name: p.read_bytes() for p in out.iterdir()}
     collect([raw], out)
     assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+
+
+def test_the_measures_come_from_the_schedule_and_not_from_the_record(tmp_path):
+    """So a corrected measure needs no new runs. A record that contradicts its schedule is refused."""
+    raw = tmp_path / "raw.jsonl"
+    run([Job(Case("synthetic", "combined", 8, 1007), ("ATC",), FEW)], raw, 1, **CALM)
+    record = load(raw)[0]
+    right = row(record)
+    assert row({**record, "metrics": {**record["metrics"], "mean_cycle_time": 1.0}}) == right and right["mean_cycle_time"] > 1
+    with pytest.raises(ValueError, match="does not belong"):
+        row({**record, "metrics": {**record["metrics"], "weighted_tardiness": 1}})
+    groups = record["metrics"]["groups"]
+    assert len(groups) == 6 and all(right[f"{name}_{g}"] == groups[g][name] for g in groups for name in ("utilization", "setup_share", "down_share"))
+    assert all(right[f"{kind}_{name}"] is not None for kind in ("ordinary", "urgent") for name in ("mean_tardiness", "max_tardiness", "makespan", "bottleneck_wait"))
+
+
+def test_a_gap_of_0_is_a_proof_wherever_the_solution_was_found(tmp_path):
+    raw = tmp_path / "raw.jsonl"
+    run([Job(Case("mini-fab", "normal", 6, 1007), ("dynamic",), FEW)], raw, 1, **CALM)
+    record = load(raw)[0]
+    plan = {**record["plans"][0], "status": "FEASIBLE"}
+    record["plans"] = [{**plan, "gap": 0.0}, {**plan, "gap": 0.5}, {**plan, "gap": None, "status": "UNKNOWN"}, {**plan, "gap": 0.0, "status": "OPTIMAL"}]
+    assert row(record)["proven"] == 2
 
 
 def test_a_changed_schedule_is_noticed(tmp_path):

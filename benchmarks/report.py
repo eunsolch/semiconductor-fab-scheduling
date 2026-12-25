@@ -17,7 +17,7 @@ from fab_scheduling.rules import RULES
 from fab_scheduling.scenarios import FACTORIES, KINDS
 
 from .collect import middle, read_rows
-from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, SEEDS, SIZES, VARIANTS, cells, repeats
+from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, REFERENCE_SEEDS, SEEDS, SIZES, VARIANTS, cells, repeats
 from .stats import Comparison, compare, t_quantile
 from .timing import SETTINGS
 
@@ -33,6 +33,29 @@ METHOD = {**{r: r for r in RULES}, LOOK_AHEAD: "look-ahead", ORDER: "plan-order"
 # --- Results --------------------------------------------------------------------------------
 
 
+class Failed(ValueError):
+    """A method with runs that failed. Its mean is not compared, and every number that needs it says how many runs failed."""
+
+    verdict = "not compared"
+
+    def __init__(self, count: int, of: int):
+        super().__init__(f"{count} of {of} failed")
+        self.old = self.new = self.change = self
+
+    def _stays(self, other) -> Failed:
+        return self
+
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = __truediv__ = __rtruediv__ = _stays
+
+
+def attempt(ask, *args, **kwargs):
+    """The answer, or the ``Failed`` that comes instead of it."""
+    try:
+        return ask(*args, **kwargs)
+    except Failed as failed:
+        return failed
+
+
 class Data:
     """The published runs, and how to ask for them."""
 
@@ -41,6 +64,10 @@ class Data:
         self.rows = read_rows(folder / "runs.csv")
         self.best = json.loads((ROOT / "src/fab_scheduling/settings.json").read_text(encoding="utf-8"))["best_rule"]
         self.usual = {(r["factory"], r["kind"], r["lots"], r["seed"], r["method"]): r for r in self.rows if not r["label"] and r["load"] is None and (r["tightness"], r["interruption"], r["trouble"], r["spread"]) == (1, "resume", 1, 0)}
+        marks = {(f, k): chosen(f, k).mark for f in FACTORIES for k in KINDS}
+        for r in self.rows:
+            if r["commit"].endswith("local changes") or not r["label"] and r["settings"] != marks[r["factory"], r["kind"]]:
+                raise ValueError(f"{r['key']} was made with {'local changes' if 'local' in r['commit'] else 'other settings'}")
         timing = folder / "timing.json"
         self.timing = json.loads(timing.read_text(encoding="utf-8")) if timing.exists() else None
 
@@ -53,20 +80,23 @@ class Data:
 
     def values(self, factory: str, kind: str, method: str, name: str = "weighted_tardiness", lots: int = MAIN, seeds: int | None = None) -> list[float]:
         found = self.runs(factory, kind, method, lots, seeds)
-        if len(found) != (seeds or repeats(method, lots)) or any(r["status"] != "completed" for r in found):
-            raise ValueError(f"{factory}, {kind}, {lots} lots, {method}: not every run is complete")
+        if len(found) != (seeds or repeats(method, lots)):
+            raise ValueError(f"{factory}, {kind}, {lots} lots, {method}: runs are missing")
+        if failed := sum(r["status"] != "completed" for r in found):
+            raise Failed(failed, len(found))
         return [r[name] for r in found]
 
-    def mean(self, *where, **which) -> float | None:
-        values = [v for v in self.values(*where, **which) if v is not None]
-        return sum(values) / len(values) if values else None
+    def mean(self, *where, **which) -> float | Failed | None:
+        found = attempt(self.values, *where, **which)
+        values = found if isinstance(found, Failed) else [v for v in found if v is not None]
+        return values if isinstance(values, Failed) else sum(values) / len(values) if values else None
 
-    def against(self, factory: str, kind: str, old: str, new: str = DYNAMIC, lots: int = MAIN, confidence: float = 0.95) -> Comparison:
+    def against(self, factory: str, kind: str, old: str, new: str = DYNAMIC, lots: int = MAIN, confidence: float = 0.95) -> Comparison | Failed:
         """Only over the seeds that both methods have."""
         seeds = min(repeats(old, lots), repeats(new, lots))
-        return compare(self.values(factory, kind, old, lots=lots, seeds=seeds), self.values(factory, kind, new, lots=lots, seeds=seeds), confidence)
+        return attempt(lambda: compare(self.values(factory, kind, old, lots=lots, seeds=seeds), self.values(factory, kind, new, lots=lots, seeds=seeds), confidence))
 
-    def main(self) -> dict[tuple[str, str], tuple[Comparison, Comparison | None]]:
+    def main(self) -> dict[tuple[str, str], tuple[Comparison | Failed, Comparison | Failed | None]]:
         """Both questions of the protocol. The second one is asked only if the answer to the first one is "better"."""
         found = {}
         for factory, kind in cells(MAIN):
@@ -82,15 +112,17 @@ def table(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join("| " + " | ".join(r) + " |" for r in (header, ["---"] * len(header), *rows))
 
 
-def number(value: float | None, form: str = ",.0f") -> str:
-    return "" if value is None else format(value, form)
+def number(value: float | Failed | None, form: str = ",.0f") -> str:
+    return "" if value is None else str(value) if isinstance(value, Failed) else format(value, form)
 
 
 def percent(value: float | None) -> str:
     return "" if value is None else f"{value:+.0%}".replace("-0%", "0%").replace("+0%", "0%")
 
 
-def interval(c: Comparison) -> str:
+def interval(c: Comparison | Failed) -> str:
+    if isinstance(c, Failed):
+        return str(c)
     return f"{percent(c.change)} ({percent(c.low / c.old)} to {percent(c.high / c.old)})" if c.old else f"{c.difference:+,.0f}"
 
 
@@ -106,7 +138,7 @@ def methods_table(data: Data, lots: int = MAIN) -> str:
     rows, usable = [], [m for m in METHOD if m != REFERENCE]
     for factory, kind in cells(lots):
         values = {m: data.mean(factory, kind, m, lots=lots) for m in usable if not (kind in CALM and m == PRIORITY)}
-        least = min(values.values())
+        least = min((v for v in values.values() if not isinstance(v, Failed)), default=None)
         rows.append([FACTORY[factory], kind, *("" if m not in values else f"**{number(values[m])}**" if values[m] == least else number(values[m]) for m in usable)])
     return table(["Factory", "Scenario", *(METHOD[m] for m in usable)], rows)
 
@@ -117,7 +149,8 @@ def reference_table(data: Data) -> str:
     for factory in FACTORIES:
         for kind in SURPRISES:
             c = data.against(factory, kind, DYNAMIC, REFERENCE)
-            rows.append([FACTORY[factory], kind, number(data.mean(factory, kind, data.best[factory][kind], seeds=c.pairs)), number(data.mean(factory, kind, LOOK_AHEAD, seeds=c.pairs)), number(c.old), number(c.new), interval(c)])
+            means = (data.mean(factory, kind, m, seeds=REFERENCE_SEEDS) for m in (data.best[factory][kind], LOOK_AHEAD, DYNAMIC, REFERENCE))
+            rows.append([FACTORY[factory], kind, *map(number, means), interval(c)])
     return table(["Factory", "Scenario", "Best rule of the pilot", "look-ahead", "dynamic", "full-knowledge", "full-knowledge against dynamic"], rows)
 
 
@@ -151,22 +184,24 @@ def delivery_table(data: Data) -> str:
     return table(["Factory", "Scenario", "Rule", "Lots on time", "Largest tardiness, hours", "Mean cycle time, hours", "95th percentile, hours", "Flow factor", "Makespan, hours"], rows)
 
 
+def busiest_group(data: Data, factory: str, kind: str) -> str:
+    """It follows from the problems, so any run can tell it."""
+    return next(r["bottleneck"] for method in RULES for r in data.runs(factory, kind, method) if r["bottleneck"])
+
+
 def load_table(data: Data) -> str:
-    """What the best rule of the pilot reached at the busiest group, and how many breakdowns there were."""
+    """What the best rule of the pilot reached at the group that is the busiest one with 50 lots, and how many breakdowns there were."""
+    def broken(factory: str, kind: str, rule: str, lots: int) -> str:
+        found = attempt(data.values, factory, kind, rule, "breakdowns", lots)
+        return str(found) if isinstance(found, Failed) else f"{sum(found) / len(found):.1f} ({min(found)} to {max(found)})" if kind in ("breakdowns", "combined") else "0"
+
     rows = []
     for factory, kind in cells(MAIN):
         rule = data.best[factory][kind]
-        cell = [FACTORY[factory], kind, data.runs(factory, kind, rule)[0]["bottleneck"]]
-        for lots in SIZES:
-            if (factory, kind) not in list(cells(lots)):
-                cell.append("")
-                continue
-            busy, down = data.mean(factory, kind, rule, "utilization", lots), data.mean(factory, kind, rule, "down_share", lots)
-            cell.append(f"{busy / (1 - down):.0%}")
-        broken = data.values(factory, kind, rule, "breakdowns")
-        cell += [number(data.mean(factory, kind, rule, "observed") / 1440, ".1f"), f"{sum(broken) / len(broken):.1f} ({min(broken)} to {max(broken)})" if kind in SURPRISES else "0"]
-        rows.append(cell)
-    return table(["Factory", "Scenario", "Busiest group", *(f"Its load, {n} lots" for n in SIZES), f"Window in days, {MAIN} lots", f"Breakdowns in the window, {MAIN} lots"], rows)
+        group, sizes = busiest_group(data, factory, kind), [n if (factory, kind) in list(cells(n)) else None for n in SIZES]
+        cell = [FACTORY[factory], kind, group, *("" if n is None else number(data.mean(factory, kind, rule, f"utilization_{group}", n) / (1 - data.mean(factory, kind, rule, f"down_share_{group}", n)), ".0%") for n in sizes)]
+        rows.append([*cell, number(data.mean(factory, kind, rule, "observed") / 1440, ".1f"), *("" if n is None else broken(factory, kind, rule, n) for n in sizes)])
+    return table(["Factory", "Scenario", "Busiest group", *(f"Its load, {n} lots" for n in SIZES), f"Window in days, {MAIN} lots", *(f"Breakdowns in the window, {n} lots" for n in SIZES)], rows)
 
 
 def flow_table(data: Data) -> str:
@@ -176,8 +211,20 @@ def flow_table(data: Data) -> str:
         trio = (data.best[factory][kind], LOOK_AHEAD, DYNAMIC)
         def three(name, form, factory=factory, kind=kind, trio=trio):
             return " / ".join(number(data.mean(factory, kind, m, name, lots), form) for m in trio)
-        rows.append([FACTORY[factory], kind, trio[0], three("throughput_per_day", ".1f"), three("mean_wip", ".1f"), three("unfinished_at_end", ".1f"), three("bottleneck_queue", ".2f"), three("bottleneck_wait", ".0f"), three("setup_share", ".1%"), three("mean_batch", ".2f")])
-    return table(["Factory", "Scenario", "Rule", "Lots per day", "Work in progress", "Unfinished at the end of the window", "Queue at the busiest group", "Wait there, minutes", "Its time for setups", "Lots in a batch"], rows)
+        rows.append([FACTORY[factory], kind, trio[0], three("throughput_per_day", ".1f"), three("mean_wip", ".1f"), three("unfinished_at_end", ".1f"), three("bottleneck_queue", ".2f"), three("bottleneck_wait", ".0f"), three("mean_batch", ".2f")])
+    return table(["Factory", "Scenario", "Rule", "Lots per day", "Work in progress", "Unfinished at the end of the window", "Queue at the busiest group", "Wait there, minutes", "Lots in a batch"], rows)
+
+
+def utilization_table(data: Data) -> str:
+    """How much of the window each group works or changes its setup, only for the largest size."""
+    rows, lots = [], SIZES[2]
+    for factory, kind in cells(lots):
+        trio = (data.best[factory][kind], LOOK_AHEAD, DYNAMIC)
+        run = next(r for method in RULES for r in data.runs(factory, kind, method, lots) if r["status"] == "completed")
+        for group in [name.removeprefix("utilization_") for name, value in run.items() if name.startswith("utilization_") and value is not None]:
+            used, setups, down = (" / ".join(number(data.mean(factory, kind, m, f"{name}_{group}", lots), ".1%") for m in methods) for name, methods in (("utilization", trio), ("setup_share", trio), ("down_share", trio[:1])))
+            rows.append([FACTORY[factory], kind, trio[0], f"**{group}**" if group == run["bottleneck"] else group, used, setups, down])
+    return table(["Factory", "Scenario", "Rule", "Group (busiest one in bold)", "Work and setups", "Only setups", "Maintenance and repairs"], rows)
 
 
 def disruptions_table(data: Data) -> str:
@@ -203,10 +250,10 @@ def stability_table(data: Data) -> str:
 
 
 def solver_table(data: Data) -> str:
-    """What the solver did in the experiments with dynamic."""
+    """What the solver did in the experiments with dynamic, in all runs that were completed."""
     rows = []
     for factory, kind in cells(MAIN):
-        runs = data.runs(factory, kind, DYNAMIC)
+        runs = [r for r in data.runs(factory, kind, DYNAMIC) if r["status"] == "completed"]
         plans = sum(r["plans"] for r in runs)
         rows.append([FACTORY[factory], kind, str(plans), f"{sum(r['from_solver'] for r in runs) / plans:.0%}", f"{sum(r['proven'] for r in runs) / plans:.0%}", number(middle([r["median_gap"] for r in runs if r["median_gap"] is not None]), ".0%"),
                      number(middle([r["median_plan_seconds"] for r in runs]), ".1f"), number(max(r["longest_plan_seconds"] for r in runs), ".1f"), str(sum(r["faults"] for r in runs)), str(sum(r["braked"] for r in runs))])
@@ -220,12 +267,19 @@ SENSITIVITY = (("as in the main comparison", {}, ""), ("breakdowns destroy the w
 
 
 def sensitive(data: Data, factory: str, kind: str, change: dict, label: str, method: str, seeds: int) -> list[float]:
-    """Weighted tardiness for the first seeds. A label changes only dynamic; the other methods are those of the main runs."""
+    """Weighted tardiness for the first seeds. The work of the solver changes only dynamic, and the interval also look-ahead. Everything else is that of the main runs."""
+    own = method == DYNAMIC or method == LOOK_AHEAD and label.startswith("interval")
     want = {"load": None, "tightness": 1, "interruption": "resume", "trouble": 1, "spread": 0, **change}
-    found = {r["seed"]: r for r in data.rows if (r["factory"], r["kind"], r["lots"], r["method"], r["label"]) == (factory, kind, MAIN, method, label if method == DYNAMIC else "") and all(r[k] == v for k, v in want.items()) and r["seed"] <= seeds}
-    if sorted(found) != list(range(1, seeds + 1)) or any(r["status"] != "completed" for r in found.values()):
-        raise ValueError(f"sensitivity {factory}, {kind}, {change}, {label}, {method}: not complete")
+    found = {r["seed"]: r for r in data.rows if (r["factory"], r["kind"], r["lots"], r["method"], r["label"]) == (factory, kind, MAIN, method, label if own else "") and all(r[k] == v for k, v in want.items()) and r["seed"] <= seeds}
+    if sorted(found) != list(range(1, seeds + 1)):
+        raise ValueError(f"sensitivity {factory}, {kind}, {change}, {label}, {method}: runs are missing")
+    if failed := sum(r["status"] != "completed" for r in found.values()):
+        raise Failed(failed, seeds)
     return [found[s]["weighted_tardiness"] for s in range(1, seeds + 1)]
+
+
+def changed(data: Data, factory: str, kind: str, change: dict, label: str, old: str, new: str, seeds: int) -> Comparison | Failed:
+    return attempt(lambda: compare(*(sensitive(data, factory, kind, change, label, m, seeds) for m in (old, new))))
 
 
 def _changes(data: Data, kinds, changes, seeds: int) -> str:
@@ -235,8 +289,9 @@ def _changes(data: Data, kinds, changes, seeds: int) -> str:
         for kind in kinds:
             for name, change, label in changes:
                 rule = data.best[factory][kind]
-                old, ahead, new = (sensitive(data, factory, kind, change, label, m, seeds) for m in (rule, LOOK_AHEAD, DYNAMIC))
-                rows.append([FACTORY[factory], kind, name, rule, *(number(sum(v) / seeds) for v in (old, ahead, new)), interval(compare(old, new)), interval(compare(ahead, new))])
+                values = [attempt(sensitive, data, factory, kind, change, label, m, seeds) for m in (rule, LOOK_AHEAD, DYNAMIC)]
+                means = [v if isinstance(v, Failed) else sum(v) / seeds for v in values]
+                rows.append([FACTORY[factory], kind, name, rule, *map(number, means), *(interval(changed(data, factory, kind, change, label, old, DYNAMIC, seeds)) for old in (rule, LOOK_AHEAD))])
     return table(["Factory", "Scenario", "Change", "Rule", "Its weighted tardiness", "look-ahead", "dynamic", "dynamic against the rule", "dynamic against look-ahead"], rows)
 
 

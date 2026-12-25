@@ -13,8 +13,7 @@ from fab_scheduling.simulator import simulate
 
 from .collect import middle, read_schedules
 from .matrix import CALM, HIDDEN_SEEDS, MAIN, REFERENCE_SEEDS, SEEDS, SIZES
-from .report import CONFIDENCE, FACTORY, Data, sensitive
-from .stats import compare
+from .report import CONFIDENCE, FACTORY, Data, Failed, changed
 
 RULE, AHEAD, NEW = "#257de0", "#f47230", "#8e2f8f"  # checked for colour-blind readers in all pairs; markers carry the same information
 INK, MUTED, GRID, PALE = "#191919", "#666666", "#e4e4e4", "#b9b9b9"
@@ -63,15 +62,28 @@ def _mark(colour, marker, label, line="", **more):
     return Line2D([], [], color=colour, marker=marker, linestyle=line, label=label, markersize=6, **more)
 
 
+FAILED = "missing: runs failed"
+
+
+def _missing(ax, x: float, y: float) -> None:
+    ax.annotate(FAILED, (x, y), ha="center", va="center", fontsize=7, color=MUTED, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.5}, zorder=5)
+
+
 def comparison(data: Data, out: Path) -> str:
-    """The main result: change of the weighted tardiness with its interval."""
+    """The main result: change of the weighted tardiness with its interval. A question that the protocol did not ask is hollow."""
+    asked, hollow = data.main(), False
     fig, axes = _start(9.6, 5.4, 1, 2, sharex=True, sharey=True)
     for ax, factory in zip(axes, FACTORIES):
         for i, kind in enumerate(KINDS):
             for shift, old, colour, marker, above in ((-0.16, data.best[factory][kind], RULE, "o", True), (0.16, LOOK_AHEAD, AHEAD, "s", False)):
                 c = data.against(factory, kind, old, confidence=CONFIDENCE)
-                ax.plot([100 * c.low / c.old, 100 * c.high / c.old], [i + shift] * 2, color=colour, linewidth=2, solid_capstyle="round")
-                ax.plot(100 * c.change, i + shift, marker=marker, color=colour, markersize=7, markeredgecolor="white")
+                if isinstance(c, Failed):
+                    _missing(ax, 0, i + shift)
+                    continue
+                open_ = old == LOOK_AHEAD and asked[factory, kind][1] is None
+                hollow |= open_
+                ax.plot([100 * c.low / c.old, 100 * c.high / c.old], [i + shift] * 2, color=colour, linewidth=2, solid_capstyle="round", alpha=0.45 if open_ else 1)
+                ax.plot(100 * c.change, i + shift, marker=marker, color="white" if open_ else colour, markersize=7, markeredgecolor=colour if open_ else "white")
                 ax.annotate(f"{100 * c.change:+.0f}%", (100 * c.change, i + shift), xytext=(0, 6 if above else -6), textcoords="offset points", ha="center", va="bottom" if above else "top", fontsize=7.5, color=INK)
         ax.axvline(0, color=MUTED, linewidth=1)
         ax.set_yticks(range(len(KINDS)), KINDS)
@@ -79,8 +91,8 @@ def comparison(data: Data, out: Path) -> str:
         ax.set_xlabel("Change of weighted tardiness with dynamic rescheduling, %")
         _style(ax)
     axes[0].set_ylim(len(KINDS) - 0.4, -0.6)
-    _legend(fig, [_mark(RULE, "o", "against the best rule", "-"), _mark(AHEAD, "s", "against look-ahead (no solver)", "-")])
-    return _save(fig, "Dynamic rescheduling with CP-SAT", f"Mean of {SEEDS[MAIN]} paired problems with {MAIN} lots. Lines: intervals of the main comparison ({CONFIDENCE:.1%}). Left of 0 is better.", out / "comparison.png")
+    _legend(fig, [_mark(RULE, "o", "against the best rule of the pilot", "-"), _mark(AHEAD, "s", "against look-ahead (no solver)", "-")])
+    return _save(fig, "Dynamic rescheduling with CP-SAT", f"Mean of {SEEDS[MAIN]} paired problems with {MAIN} lots. Lines: intervals of the main comparison ({CONFIDENCE:.1%}). Left of 0 is better." + hollow * " Hollow: not asked there, only descriptive.", out / "comparison.png")
 
 
 def methods(data: Data, out: Path) -> str:
@@ -92,12 +104,16 @@ def methods(data: Data, out: Path) -> str:
     for ax, factory in zip(axes, FACTORIES):
         for i, kind in enumerate(KINDS):
             base = data.mean(factory, kind, data.best[factory][kind])
-            for rule in RULES:
-                ax.plot(data.mean(factory, kind, rule) / base, i - 0.18, marker="o", color=RULE, markersize=5, alpha=0.55, markeredgecolor="none")
+            shown = {m: data.mean(factory, kind, m) for m in (*RULES, *(m for m, _, _ in kinds if not (kind in CALM and m in (ORDER, PRIORITY, REFERENCE))))}
+            if any(isinstance(v, Failed) for v in (base, *shown.values())):
+                _missing(ax, 2, i + 0.16)
+            shown = {m: v for m, v in shown.items() if not isinstance(v, Failed) and not isinstance(base, Failed)}
+            for rule in (r for r in RULES if r in shown):
+                ax.plot(shown[rule] / base, i - 0.18, marker="o", color=RULE, markersize=5, alpha=0.55, markeredgecolor="none")
             for method, colour, marker in kinds:
-                if not (kind in CALM and method in (ORDER, PRIORITY, REFERENCE)):
+                if method in shown:
                     own = base if method != REFERENCE else data.mean(factory, kind, data.best[factory][kind], seeds=REFERENCE_SEEDS)
-                    ax.plot(data.mean(factory, kind, method) / own, i + 0.16, marker=marker, color=colour, markersize=7, markeredgecolor="white" if marker != "x" else colour)
+                    ax.plot(shown[method] / own, i + 0.16, marker=marker, color=colour, markersize=7, markeredgecolor="white" if marker != "x" else colour)
         ax.set_xscale("log")
         ax.xaxis.set_major_locator(FixedLocator([0.25, 0.5, 1, 2, 4, 8]))
         ax.xaxis.set_minor_locator(NullLocator())
@@ -105,7 +121,7 @@ def methods(data: Data, out: Path) -> str:
         ax.axvline(1, color=MUTED, linewidth=1)
         ax.set_yticks(range(len(KINDS)), KINDS)
         ax.set_title(FACTORY[factory], loc="left", fontsize=10)
-        ax.set_xlabel("Weighted tardiness / that of the best rule (logarithmic)")
+        ax.set_xlabel("Weighted tardiness / that of the best rule of the pilot (logarithmic)")
         _style(ax)
     axes[0].invert_yaxis()
     _legend(fig, [_mark(RULE, "o", "the five rules", alpha=0.55), _mark(AHEAD, "s", "look-ahead"), _mark("#7a7a7a", "v", "plan-order"), _mark("#7a7a7a", "^", "plan-priority"), _mark(NEW, "D", "dynamic"), _mark(INK, "x", "full knowledge")])
@@ -192,12 +208,13 @@ def rescheduling(data: Data, out: Path) -> str:
 
 def queues(data: Data, out: Path) -> str:
     """Lots that wait at the busiest group, mean over the seeds."""
-    lots, kind = SIZES[2], "combined"
+    lots, kind, fewer = SIZES[2], "combined", False
     fig, axes = _start(9.6, 3.6, 1, 2)
     stored = {s["key"]: s["schedule"] for s in read_schedules(data.folder / "schedules.jsonl.gz") if s["case"]["lots"] == lots and s["case"]["kind"] == kind and s["method"] == DYNAMIC and s["case"]["load"] is None}
     for ax, factory in zip(axes, FACTORIES):
         rule = data.best[factory][kind]
-        seeds = range(1, SEEDS[lots] + 1)
+        seeds = [s for s in range(1, SEEDS[lots] + 1) if f"{Case(factory, kind, lots, s).name}/{DYNAMIC}" in stored]
+        fewer |= len(seeds) < SEEDS[lots]
         problems = {s: make(Case(factory, kind, lots, s)) for s in seeds}
         group = data.runs(factory, kind, rule, lots)[0]["bottleneck"]
         end = min(p.observed for p in problems.values())
@@ -217,7 +234,7 @@ def queues(data: Data, out: Path) -> str:
         ax.set_ylim(bottom=0)
         _style(ax, "y")
     _legend(fig, [_mark(RULE, "", "the best rule of the pilot", "-"), _mark(NEW, "", "dynamic", "-")])
-    return _save(fig, "The queue at the busiest group", f"Scenario combined, {lots} lots, mean of {SEEDS[lots]} problems, until the last planned release.", out / "queue.png")
+    return _save(fig, "The queue at the busiest group", f"Scenario combined, {lots} lots, mean of {SEEDS[lots]} problems, until the last planned release." + fewer * " Without the problems in which a run failed.", out / "queue.png")
 
 
 def delivery(data: Data, out: Path) -> str:
@@ -228,6 +245,9 @@ def delivery(data: Data, out: Path) -> str:
             for i, kind in enumerate(KINDS):
                 for k, (method, colour) in enumerate(((data.best[factory][kind], RULE), (LOOK_AHEAD, AHEAD), (DYNAMIC, NEW))):
                     value = scale * data.mean(factory, kind, method, name)
+                    if isinstance(value, Failed):
+                        ax.annotate("failed", (i + (k - 1) * 0.27, 0), xytext=(0, 2), textcoords="offset points", ha="center", rotation=90, fontsize=6.5, color=MUTED)
+                        continue
                     ax.bar(i + (k - 1) * 0.27, value, width=0.25, color=colour)
                     ax.annotate(f"{value:.0f}", (i + (k - 1) * 0.27, value), xytext=(0, 2), textcoords="offset points", ha="center", fontsize=7, color=INK)
             ax.set_xticks(range(len(KINDS)), KINDS, fontsize=8)
@@ -235,8 +255,8 @@ def delivery(data: Data, out: Path) -> str:
             _style(ax, "y")
     from matplotlib.patches import Patch
 
-    _legend(fig, [Patch(color=RULE, label="best rule"), Patch(color=AHEAD, label="look-ahead"), Patch(color=NEW, label="dynamic")])
-    return _save(fig, "Delivery and cycle time", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots. Cycle time: lots with their whole route.", out / "delivery.png")
+    _legend(fig, [Patch(color=RULE, label="best rule of the pilot"), Patch(color=AHEAD, label="look-ahead"), Patch(color=NEW, label="dynamic")])
+    return _save(fig, "Delivery and cycle time", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots. Cycle time: lots that came after minute 0.", out / "delivery.png")
 
 
 def solver(data: Data, out: Path) -> str:
@@ -263,11 +283,14 @@ def hidden(data: Data, out: Path) -> str:
     for ax, kind in zip(axes, ("normal", "combined")):
         for factory, colour, marker, aside in (("mini-fab", RULE, "o", -0.4), ("synthetic", NEW, "D", 0.4)):
             points = []
-            for spread in (0, 0.1, 0.25):
-                old, new = (sensitive(data, factory, kind, {"spread": spread} if spread else {}, "", m, HIDDEN_SEEDS) for m in (data.best[factory][kind], DYNAMIC))
-                points.append(compare(old, new))
-            ax.plot([x + aside for x in (0, 10, 25)], [100 * c.change for c in points], color=colour, marker=marker, linewidth=1.8, markersize=6)
-            for x, c in zip((0, 10, 25), points):
+            for x, spread in ((0, 0), (10, 0.1), (25, 0.25)):
+                c = changed(data, factory, kind, {"spread": spread} if spread else {}, "", data.best[factory][kind], DYNAMIC, HIDDEN_SEEDS)
+                if isinstance(c, Failed):
+                    _missing(ax, x + 4 * aside, 0)
+                else:
+                    points.append((x, c))
+            ax.plot([x + aside for x, _ in points], [100 * c.change for _, c in points], color=colour, marker=marker, linewidth=1.8, markersize=6)
+            for x, c in points:
                 ax.plot([x + aside] * 2, [100 * c.low / c.old, 100 * c.high / c.old], color=colour, linewidth=1, alpha=0.6)
         ax.axhline(0, color=MUTED, linewidth=1)
         ax.set_title(f"Scenario {kind}", loc="left", fontsize=10)
@@ -275,9 +298,9 @@ def hidden(data: Data, out: Path) -> str:
         ax.set_xlim(-2, 27)
         ax.set_xlabel("Hidden difference between real and planned times")
         _style(ax, "y")
-    axes[0].set_ylabel("Change against the best rule, %")
+    axes[0].set_ylabel("Change against the rule, %")
     _legend(fig, [_mark(RULE, "o", FACTORY["mini-fab"], "-"), _mark(NEW, "D", FACTORY["synthetic"], "-")])
-    return _save(fig, "If the real processing times differ from the planned ones", f"Weighted tardiness of dynamic against the best rule, seeds 1 to {HIDDEN_SEEDS}, {MAIN} lots, 95% intervals without correction.", out / "hidden.png")
+    return _save(fig, "If the real processing times differ from the planned ones", f"Weighted tardiness of dynamic against the best rule of the pilot, seeds 1 to {HIDDEN_SEEDS}, {MAIN} lots, 95% intervals without correction.", out / "hidden.png")
 
 
 FIGURES = (comparison, methods, gantt, rescheduling, queues, delivery, solver, hidden)
