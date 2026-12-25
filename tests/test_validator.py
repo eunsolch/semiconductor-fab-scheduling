@@ -3,6 +3,8 @@ from dataclasses import replace
 import pytest
 
 from fab_scheduling.model import RESTART, Breakdown, Lot, Run, Scenario, Trace, Window
+from fab_scheduling.rules import RulePolicy
+from fab_scheduling.simulator import simulate
 from fab_scheduling.validator import check, recompute
 
 LOTS = (Lot("a", "P", 0, 150, 2), Lot("b", "Q", 10, 200), Lot("w", "P", 0, 90, first_step=3))
@@ -103,3 +105,14 @@ def test_real_times_can_differ_from_the_planned_ones(little):
 
 def test_a_scenario_without_a_schedule_is_not_accepted(scenario):
     assert len(check(scenario, Trace((), ()))) == 5 + 3 + 2
+
+
+def test_a_breakdown_after_a_pause_for_maintenance_destroys_the_run(little):
+    """Planned from 0 to 15, but it really needs 18 minutes. Maintenance from 16 to 20 delays the end to 22, so the breakdown at 21 still hits it."""
+    lot = Lot("a", "P", 0, 99, first_step=4)
+    s = Scenario("both", 0, little, (lot,), (Window("E1", 16, 20),), (Breakdown("E1", 21, 9),), observed=60, interruption=RESTART, factors={("a", 4): 1.2})
+    hit = (Run("E1", (("a", 4),), 0, 0, 21, done=False), Run("E1", (("a", 4),), 30, 0, 48))
+    assert check(s, Trace(hit, ())) == [] and simulate(s, RulePolicy("FIFO")).runs == hit
+    assert check(s, Trace((Run("E1", (("a", 4),), 0, 0, 22),), ())) != []
+    harmless = replace(s, breakdowns=(Breakdown("E1", 22, 9),))
+    assert check(harmless, Trace((Run("E1", (("a", 4),), 0, 0, 22),), ())) == []

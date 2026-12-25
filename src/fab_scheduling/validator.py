@@ -103,7 +103,8 @@ def check(scenario: Scenario, trace: Trace) -> list[str]:
                 problems.append(f"{where}: does not fit before the maintenance at {coming}")
             shares = [scenario.factors.get(task, 1.0) for task in run.tasks]
             real = setup + (max(1, round(step.minutes * sum(shares) / len(shares))) if scenario.factors else step.minutes)
-            hit = min((a for a, _ in broken[name] if run.start < a < run.start + real), default=None) if scenario.interruption == RESTART else None
+            planned_end = _end_of_work(run.start, real, planned)  # a hidden longer time can reach into the maintenance
+            hit = min((a for a, _ in broken[name] if run.start < a < planned_end), default=None) if scenario.interruption == RESTART else None
             end = hit if hit is not None else _end_of_work(run.start, real, stops)
             if run.end != end:
                 problems.append(f"{where}: ends at {run.end} instead of {end}")
