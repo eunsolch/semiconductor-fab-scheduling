@@ -34,6 +34,9 @@ Repository = "https://github.com/eunsolch/semiconductor-fab-scheduling"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+fab_scheduling = ["settings.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]

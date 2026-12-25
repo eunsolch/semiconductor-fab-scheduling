@@ -317,6 +317,7 @@ class FixedPlanPolicy:
         if recovery not in ("order", "priority"):
             raise ValueError(f"unknown recovery {recovery!r}")
         self.name, self.planner, self.recovery, self.settings, self._follower = name, planner, recovery, settings or RuleSettings(), None
+        self.first: Plan | None = None  # may be set to a plan that is already known
 
     @property
     def log(self) -> list[Replan]:
@@ -324,8 +325,9 @@ class FixedPlanPolicy:
 
     def decide(self, now: Observation) -> Decision:
         if self._follower is None:
-            plan = as_plan(planned_runs(now, project(now, self.planner)))
-            self._follower = Follower(plan) if self.recovery == "order" else PriorityPolicy(plan, self.settings)
+            if self.first is None:
+                self.first = as_plan(planned_runs(now, project(now, self.planner)))
+            self._follower = Follower(self.first) if self.recovery == "order" else PriorityPolicy(self.first, self.settings)
         return self._follower.decide(now)
 
 
