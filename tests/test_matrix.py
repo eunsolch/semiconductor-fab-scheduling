@@ -1,7 +1,7 @@
-from collections import Counter
+from collections import defaultdict
 
-from benchmarks.matrix import CALM, MAIN, PLANS, SEEDS, final, sensitivity
-from fab_scheduling.experiments import DYNAMIC, METHODS, REFERENCE
+from benchmarks.matrix import CALM, MAIN, PLANS, SIZES, cells, final, repeats, sensitivity
+from fab_scheduling.experiments import DYNAMIC, METHODS, ORDER, PRIORITY, REFERENCE
 from fab_scheduling.scenarios import FACTORIES, KINDS, make
 
 
@@ -9,13 +9,31 @@ def test_the_final_experiments_are_complete_and_paired():
     jobs = list(final())
     keys = [j.key(m) for j in jobs for m in j.methods]
     assert len(keys) == len(set(keys))
-    found = Counter((j.case.factory, j.case.kind, j.case.lots, m) for j in jobs for m in j.methods)
+    found = defaultdict(set)
+    for j in jobs:
+        for m in j.methods:
+            found[j.case.factory, j.case.kind, j.case.lots, m].add(j.case.seed)
     for factory in FACTORIES:
         for kind in KINDS:
-            for method in METHODS:
-                missing = kind in CALM and method in METHODS[-1:] + ("plan-order", "plan-priority")
-                assert found[factory, kind, MAIN, method] == (0 if missing else SEEDS[MAIN])
-    assert found["mini-fab", "breakdowns", 20, DYNAMIC] == 0 < found["synthetic", "breakdowns", 20, REFERENCE]
+            for lots in SIZES:
+                for method in METHODS:
+                    left_out = (factory, kind) not in list(cells(lots)) or (kind in CALM and method in (ORDER, PRIORITY, REFERENCE))
+                    assert found[factory, kind, lots, method] == (set() if left_out else set(range(1, repeats(method, lots) + 1)))
+
+
+def test_the_sizes_of_the_protocol():
+    assert [repeats(DYNAMIC, n) for n in (20, 50, 100)] == [20, 20, 10] and [repeats(REFERENCE, n) for n in (20, 50, 100)] == [0, 10, 0]
+    assert len(list(cells(MAIN))) == 12 and ("mini-fab", "breakdowns") not in list(cells(20)) and len(list(cells(20))) == 10
+    assert list(cells(100)) == [(f, k) for f in FACTORIES for k in ("normal", "combined")]
+    seeds = defaultdict(set)
+    for j in sensitivity():
+        seeds["hidden" if j.case.spread else "other"].add(j.case.seed)
+    assert seeds == {"hidden": set(range(1, 11)), "other": set(range(1, 6))}
+
+
+def test_the_main_comparison_is_finished_first():
+    lots = [j.case.lots for j in final()]
+    assert lots == sorted(lots, key=[MAIN, 20, 100].index)
 
 
 def test_pilot_and_final_seeds_never_meet():

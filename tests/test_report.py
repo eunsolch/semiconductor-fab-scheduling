@@ -1,0 +1,67 @@
+"""The tables, built from invented results for exactly the planned runs."""
+import pytest
+
+from benchmarks import report
+from benchmarks.collect import CASE, table
+from benchmarks.matrix import final, sensitivity
+from fab_scheduling.experiments import DYNAMIC, LOOK_AHEAD, REFERENCE
+
+NUMBERS = ("on_time mean_tardiness max_tardiness mean_cycle_time p95_cycle_time flow_factor makespan observed throughput_per_day mean_wip unfinished_at_end bottleneck_queue bottleneck_wait utilization setup_share mean_batch ordinary_weighted_tardiness "
+           "urgent_weighted_tardiness urgent_on_time recovery plans moved_share mean_shift from_solver median_gap proven median_plan_seconds longest_plan_seconds").split()
+
+
+def late(method: str, seed: int, label: str = "") -> int:
+    """dynamic halves the tardiness of the rules, look-ahead lies 1 to 3 below dynamic or above it. Later seeds are much worse."""
+    base = 1000 * seed + 7 * seed % 11
+    return {DYNAMIC: base // 2, LOOK_AHEAD: base // 2 + (-1) ** seed * (seed % 3 + 1), REFERENCE: base // 4}.get(method, base) + (3 if label else 0)
+
+
+def rows() -> list[dict]:
+    return [{"key": j.key(m), **{c: getattr(j.case, c) for c in CASE}, "label": j.label, "method": m, "status": "completed", "error": "", "weighted_tardiness": late(m, j.case.seed, j.label), "bottleneck": "E", "down_share": 0.0, "breakdowns": 2, "faults": 0, "braked": 0, "without_answer": 0, **dict.fromkeys(NUMBERS, 1.5)}
+            for jobs in (final(), sensitivity()) for j in jobs for m in j.methods]
+
+
+def results(folder, found) -> report.Data:
+    (folder / "runs.csv").write_text(table(found), encoding="utf-8")
+    return report.Data(folder)
+
+
+@pytest.fixture(scope="module")
+def data(tmp_path_factory):
+    return results(tmp_path_factory.mktemp("results"), rows())
+
+
+def test_every_table_can_be_made_from_the_planned_runs(data):
+    for name, make in report.TABLES.items():
+        if name != "timing":
+            lines = make(data).splitlines()
+            assert len(lines) > 3 and len({line.count("|") for line in lines}) == 1, name
+
+
+def test_the_second_question_follows_only_the_answer_better(data):
+    for first, second in data.main().values():
+        assert first.pairs == 20 and first.verdict == "better" and second.verdict == "equal within 5%"
+    assert report.main_table(data).count("**better**") == 12
+
+
+def test_the_reference_is_compared_on_its_own_seeds(data):
+    c = data.against("synthetic", "combined", REFERENCE)
+    assert c.pairs == 10 and c.new == sum(late(DYNAMIC, s) for s in range(1, 11)) / 10 and c.old == sum(late(REFERENCE, s) for s in range(1, 11)) / 10
+    assert "full-knowledge" not in report.methods_table(data) + report.disruptions_table(data)  # they have the means of 20 seeds
+    assert report.reference_table(data).count("\n") == 7
+
+
+def test_a_missing_or_failed_run_is_never_left_out_silently(tmp_path):
+    found = rows()
+    lost = next(r for r in found if r["method"] == DYNAMIC and (r["factory"], r["kind"], r["lots"], r["seed"]) == ("synthetic", "busy", 50, 7) and not r["label"])
+    with pytest.raises(ValueError, match="synthetic, busy, 50 lots, dynamic"):
+        report.main_table(results(tmp_path, [r for r in found if r is not lost]))
+    lost["status"] = "timed out"
+    with pytest.raises(ValueError, match="not every run"):
+        report.main_table(results(tmp_path, found))
+
+
+def test_the_tables_of_the_sensitivity_use_the_same_seeds_in_every_row(data):
+    assert report.hidden_table(data).count("\n") == 1 + 2 * 6 and report.sensitivity_table(data).count("\n") == 1 + 2 * 11
+    for table_, seeds in ((report.hidden_table(data), 10), (report.sensitivity_table(data), 5)):
+        assert {line.split("|")[5].strip() for line in table_.splitlines()[2:]} == {f"{sum(late('ATC', s) for s in range(1, seeds + 1)) / seeds:,.0f}"}

@@ -451,15 +451,15 @@
  },
  "planning": {
   "mini-fab": {
-   "window": 1440,
+   "window": 2880,
    "interval": 480,
-   "most": 160,
+   "most": 240,
    "work": 2.0
   },
   "synthetic": {
-   "window": 1440,
+   "window": 2880,
    "interval": 480,
-   "most": 160,
+   "most": 240,
    "work": 2.0
   }
  },

@@ -22,16 +22,24 @@ from fab_scheduling.scenarios import FACTORIES, KINDS, Case
 
 CALM = ("normal", "busy", "bottleneck")  # nothing unexpected: the fixed plan, the dynamic one and full knowledge are the same
 SIZES, MAIN = (20, 50, 100), 50
-SEEDS = {20: 20, 50: 20, 100: 5}
+SEEDS = {20: 20, 50: 20, 100: 10}
+REFERENCE_SEEDS = 10  # full knowledge, only for the main size
+LARGE = ("normal", "combined")  # the scenarios with 100 lots
+HIDDEN_SEEDS, OTHER_SEEDS = 10, 5  # of the sensitivity analysis
 PILOT = range(1000, 1004)
 SIMPLE = (*RULES, LOOK_AHEAD)
 
 
 def cells(size: int) -> Iterator[tuple[str, str]]:
-    """Factory and kind. Small Mini-Fab problems are over before the first breakdown."""
+    """Factory and kind. Small Mini-Fab problems are over before the first breakdown, and large ones take the most time."""
     for factory, kind in itertools.product(FACTORIES, KINDS):
-        if not (factory == "mini-fab" and size < 40 and kind in ("breakdowns", "combined")):
+        if not (factory == "mini-fab" and size < 40 and kind in ("breakdowns", "combined")) and not (size >= 100 and kind not in LARGE):
             yield factory, kind
+
+
+def repeats(method: str, lots: int) -> int:
+    """The final seeds of a method are 1 to this number."""
+    return SEEDS[lots] if method != REFERENCE else REFERENCE_SEEDS if lots == MAIN else 0
 
 
 def jobs_of(case: Case) -> Iterator[Job]:
@@ -40,16 +48,16 @@ def jobs_of(case: Case) -> Iterator[Job]:
     yield Job(case, (DYNAMIC,), settings)
     if case.kind not in CALM:
         yield Job(case, (ORDER, PRIORITY), settings)
-        yield Job(case, (REFERENCE,), settings)
+        if case.seed <= repeats(REFERENCE, case.lots):
+            yield Job(case, (REFERENCE,), settings)
 
 
 def final() -> Iterator[Job]:
-    """Seed by seed, so that a stop at any time leaves complete seeds."""
-    for seed in range(1, max(SEEDS.values()) + 1):
-        for size in SIZES:
-            if seed <= SEEDS[size]:
-                for factory, kind in cells(size):
-                    yield from jobs_of(Case(factory, kind, size, seed))
+    """The size of the main comparison first, and seed by seed, so that a stop at any time leaves complete seeds."""
+    for size in sorted(SIZES, key=lambda n: n != MAIN):
+        for seed in range(1, SEEDS[size] + 1):
+            for factory, kind in cells(size):
+                yield from jobs_of(Case(factory, kind, size, seed))
 
 
 VARIANTS = {"window960": {"window": 960}, "window2880": {"window": 2880, "most": 240}, "work1": {"work": 1.0}, "work4": {"work": 4.0}, "interval240": {"interval": 240}, "interval960": {"interval": 960}}
@@ -71,13 +79,16 @@ def spread() -> Iterator[Job]:
 
 
 def sensitivity() -> Iterator[Job]:
-    for seed in range(1, 11):
+    hidden = [(kind, {"spread": s}) for kind in ("normal", "combined") for s in (0.1, 0.25)]
+    others = [("combined", c) for c in ({"interruption": RESTART}, {"tightness": 0.8}, {"tightness": 1.2}, {"load": 0.7}, {"load": 0.9}, {"trouble": 2.0})]
+    for seed in range(1, max(HIDDEN_SEEDS, OTHER_SEEDS) + 1):
         for factory in FACTORIES:
-            for kind, change in [*((k, {"spread": s}) for k in ("normal", "combined") for s in (0.1, 0.25)), *(("combined", c) for c in (
-                    {"interruption": RESTART}, {"tightness": 0.8}, {"tightness": 1.2}, {"load": 0.7}, {"load": 0.9}, {"trouble": 2.0}))]:
+            for kind, change in (hidden if seed <= HIDDEN_SEEDS else []) + (others if seed <= OTHER_SEEDS else []):
                 case, settings = Case(factory, kind, MAIN, seed, **change), chosen(factory, kind)
                 yield Job(case, SIMPLE, settings)
                 yield Job(case, (DYNAMIC,), settings)
+            if seed > OTHER_SEEDS:
+                continue
             case, settings = Case(factory, "combined", MAIN, seed), chosen(factory, "combined")
             for label, change in (("work/4", {"work": settings.work / 4}), ("work*4", {"work": settings.work * 4}), ("interval/2", {"interval": settings.interval // 2}), ("interval*2", {"interval": settings.interval * 2})):
                 yield Job(case, (DYNAMIC,), replace(settings, **change), label)

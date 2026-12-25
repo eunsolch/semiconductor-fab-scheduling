@@ -16,7 +16,7 @@ from fab_scheduling.rules import RULES
 from fab_scheduling.scenarios import FACTORIES, KINDS
 
 from .collect import middle, read_rows
-from .matrix import CALM, MAIN, SEEDS, SIZES, cells
+from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, SIZES, cells, repeats
 from .stats import Comparison, compare
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,15 +42,16 @@ class Data:
         timing = folder / "timing.json"
         self.timing = json.loads(timing.read_text(encoding="utf-8")) if timing.exists() else None
 
-    def runs(self, factory: str, kind: str, method: str, lots: int = MAIN) -> list[dict]:
+    def runs(self, factory: str, kind: str, method: str, lots: int = MAIN, seeds: int | None = None) -> list[dict]:
         """In the order of the seeds. Where nothing unexpected happens, the fixed plans and full knowledge are the dynamic plan."""
+        seeds = seeds or repeats(method, lots)
         if kind in CALM and method in (ORDER, REFERENCE):
             method = DYNAMIC
-        return [self.usual[factory, kind, lots, seed, method] for seed in range(1, SEEDS[lots] + 1) if (factory, kind, lots, seed, method) in self.usual]
+        return [self.usual[factory, kind, lots, seed, method] for seed in range(1, seeds + 1) if (factory, kind, lots, seed, method) in self.usual]
 
-    def values(self, factory: str, kind: str, method: str, name: str = "weighted_tardiness", lots: int = MAIN) -> list[float]:
-        found = self.runs(factory, kind, method, lots)
-        if len(found) != SEEDS[lots] or any(r["status"] != "completed" for r in found):
+    def values(self, factory: str, kind: str, method: str, name: str = "weighted_tardiness", lots: int = MAIN, seeds: int | None = None) -> list[float]:
+        found = self.runs(factory, kind, method, lots, seeds)
+        if len(found) != (seeds or repeats(method, lots)) or any(r["status"] != "completed" for r in found):
             raise ValueError(f"{factory}, {kind}, {lots} lots, {method}: not every run is complete")
         return [r[name] for r in found]
 
@@ -59,7 +60,9 @@ class Data:
         return sum(values) / len(values) if values else None
 
     def against(self, factory: str, kind: str, old: str, new: str = DYNAMIC, lots: int = MAIN, confidence: float = 0.95) -> Comparison:
-        return compare(self.values(factory, kind, old, lots=lots), self.values(factory, kind, new, lots=lots), confidence)
+        """Only over the seeds that both methods have."""
+        seeds = min(repeats(old, lots), repeats(new, lots))
+        return compare(self.values(factory, kind, old, lots=lots, seeds=seeds), self.values(factory, kind, new, lots=lots, seeds=seeds), confidence)
 
     def main(self) -> dict[tuple[str, str], tuple[Comparison, Comparison | None]]:
         """Both questions of the protocol. The second one is asked only if the answer to the first one is "better"."""
@@ -97,13 +100,23 @@ def main_table(data: Data) -> str:
 
 
 def methods_table(data: Data, lots: int = MAIN) -> str:
-    """Mean weighted tardiness of every method."""
-    rows = []
+    """Mean weighted tardiness of every usable method. Full knowledge has fewer seeds and a table of its own."""
+    rows, usable = [], [m for m in METHOD if m != REFERENCE]
     for factory, kind in cells(lots):
-        values = {m: data.mean(factory, kind, m, lots=lots) for m in METHOD if not (kind in CALM and m == PRIORITY)}
-        usable = min(v for m, v in values.items() if m != REFERENCE)
-        rows.append([FACTORY[factory], kind, *(("" if m not in values else f"**{number(values[m])}**" if values[m] == usable and m != REFERENCE else number(values[m])) for m in METHOD)])
-    return table(["Factory", "Scenario", *METHOD.values()], rows)
+        values = {m: data.mean(factory, kind, m, lots=lots) for m in usable if not (kind in CALM and m == PRIORITY)}
+        least = min(values.values())
+        rows.append([FACTORY[factory], kind, *("" if m not in values else f"**{number(values[m])}**" if values[m] == least else number(values[m]) for m in usable)])
+    return table(["Factory", "Scenario", *(METHOD[m] for m in usable)], rows)
+
+
+def reference_table(data: Data) -> str:
+    """What it would be worth to know every surprise from the start, on the seeds that have the reference."""
+    rows = []
+    for factory in FACTORIES:
+        for kind in SURPRISES:
+            c = data.against(factory, kind, DYNAMIC, REFERENCE)
+            rows.append([FACTORY[factory], kind, number(data.mean(factory, kind, data.best[factory][kind], seeds=c.pairs)), number(data.mean(factory, kind, LOOK_AHEAD, seeds=c.pairs)), number(c.old), number(c.new), interval(c)])
+    return table(["Factory", "Scenario", "Best rule of the pilot", "look-ahead", "dynamic", "full-knowledge", "full-knowledge against dynamic"], rows)
 
 
 def small_table(data: Data) -> str:
@@ -139,7 +152,7 @@ def delivery_table(data: Data) -> str:
 def load_table(data: Data) -> str:
     """What the best rule of the pilot reached at the busiest group, and how many breakdowns there were."""
     rows = []
-    for factory, kind in cells(SIZES[2]):
+    for factory, kind in cells(MAIN):
         rule = data.best[factory][kind]
         cell = [FACTORY[factory], kind, data.runs(factory, kind, rule)[0]["bottleneck"]]
         for lots in SIZES:
@@ -170,8 +183,8 @@ def disruptions_table(data: Data) -> str:
     rows = []
     for factory in FACTORIES:
         for kind in SURPRISES:
-            for method in (data.best[factory][kind], LOOK_AHEAD, ORDER, PRIORITY, DYNAMIC, REFERENCE):
-                calm = data.mean(factory, "normal", DYNAMIC if method in (ORDER, REFERENCE) else method, "ordinary_weighted_tardiness") if method != PRIORITY else None
+            for method in (data.best[factory][kind], LOOK_AHEAD, ORDER, PRIORITY, DYNAMIC):
+                calm = data.mean(factory, "normal", DYNAMIC if method == ORDER else method, "ordinary_weighted_tardiness") if method != PRIORITY else None
                 found = {name: data.mean(factory, kind, method, name) for name in ("weighted_tardiness", "ordinary_weighted_tardiness", "urgent_weighted_tardiness", "urgent_on_time", "recovery")}
                 rows.append([FACTORY[factory], kind, METHOD[method], number(found["weighted_tardiness"]), number(calm), number(found["ordinary_weighted_tardiness"]), number(found["urgent_weighted_tardiness"]), number(found["urgent_on_time"], ".0%"), number(found["recovery"])])
     return table(["Factory", "Scenario", "Method", "Weighted tardiness", "Ordinary lots in \"normal\"", "Ordinary lots here", "Urgent lots", "Urgent lots on time", "Minutes until the queue has recovered"], rows)
@@ -198,29 +211,39 @@ def solver_table(data: Data) -> str:
     return table(["Factory", "Scenario", "Plans", "Solver better than every projection", "Proven best for its window", "Median gap", "Median seconds for a plan", "Longest", "Impossible answers", "Stopped by the clock"], rows)
 
 
-SENSITIVITY = (("as in the main comparison", "combined", {}, ""), ("breakdowns destroy the work", "combined", {"interruption": "restart"}, ""), ("due dates 20% earlier", "combined", {"tightness": 0.8}, ""), ("due dates 20% later", "combined", {"tightness": 1.2}, ""),
-               ("arrivals of 70%", "combined", {"load": 0.7}, ""), ("arrivals of 90%", "combined", {"load": 0.9}, ""), ("twice as many breakdowns", "combined", {"trouble": 2}, ""), ("hidden times up to 10% off", "combined", {"spread": 0.1}, ""), ("hidden times up to 25% off", "combined", {"spread": 0.25}, ""),
-               ("as in the main comparison", "normal", {}, ""), ("hidden times up to 10% off", "normal", {"spread": 0.1}, ""), ("hidden times up to 25% off", "normal", {"spread": 0.25}, ""),
-               ("a quarter of the solver's work", "combined", {}, "work/4"), ("four times the solver's work", "combined", {}, "work*4"), ("planning twice as often", "combined", {}, "interval/2"), ("planning half as often", "combined", {}, "interval*2"))
+HIDDEN = (("as in the main comparison", {}, ""), ("hidden times up to 10% off", {"spread": 0.1}, ""), ("hidden times up to 25% off", {"spread": 0.25}, ""))
+SENSITIVITY = (("as in the main comparison", {}, ""), ("breakdowns destroy the work", {"interruption": "restart"}, ""), ("due dates 20% earlier", {"tightness": 0.8}, ""), ("due dates 20% later", {"tightness": 1.2}, ""),
+               ("arrivals of 70%", {"load": 0.7}, ""), ("arrivals of 90%", {"load": 0.9}, ""), ("twice as many breakdowns", {"trouble": 2}, ""),
+               ("a quarter of the solver's work", {}, "work/4"), ("four times the solver's work", {}, "work*4"), ("planning twice as often", {}, "interval/2"), ("planning half as often", {}, "interval*2"))
 
 
-def sensitive(data: Data, factory: str, kind: str, change: dict, label: str, method: str) -> list[float]:
-    """Weighted tardiness for the seeds 1 to 10. A label changes only dynamic; the other methods are those of the main runs."""
+def sensitive(data: Data, factory: str, kind: str, change: dict, label: str, method: str, seeds: int) -> list[float]:
+    """Weighted tardiness for the first seeds. A label changes only dynamic; the other methods are those of the main runs."""
     want = {"load": None, "tightness": 1, "interruption": "resume", "trouble": 1, "spread": 0, **change}
-    found = {r["seed"]: r for r in data.rows if (r["factory"], r["kind"], r["lots"], r["method"], r["label"]) == (factory, kind, MAIN, method, label if method == DYNAMIC else "") and all(r[k] == v for k, v in want.items()) and r["seed"] <= 10}
-    if sorted(found) != list(range(1, 11)) or any(r["status"] != "completed" for r in found.values()):
+    found = {r["seed"]: r for r in data.rows if (r["factory"], r["kind"], r["lots"], r["method"], r["label"]) == (factory, kind, MAIN, method, label if method == DYNAMIC else "") and all(r[k] == v for k, v in want.items()) and r["seed"] <= seeds}
+    if sorted(found) != list(range(1, seeds + 1)) or any(r["status"] != "completed" for r in found.values()):
         raise ValueError(f"sensitivity {factory}, {kind}, {change}, {label}, {method}: not complete")
-    return [found[s]["weighted_tardiness"] for s in range(1, 11)]
+    return [found[s]["weighted_tardiness"] for s in range(1, seeds + 1)]
+
+
+def _changes(data: Data, kinds, changes, seeds: int) -> str:
+    """Every row has the same seeds, also the one with the results of the main comparison."""
+    rows = []
+    for factory in FACTORIES:
+        for kind in kinds:
+            for name, change, label in changes:
+                rule = data.best[factory][kind]
+                old, ahead, new = (sensitive(data, factory, kind, change, label, m, seeds) for m in (rule, LOOK_AHEAD, DYNAMIC))
+                rows.append([FACTORY[factory], kind, name, rule, *(number(sum(v) / seeds) for v in (old, ahead, new)), interval(compare(old, new)), interval(compare(ahead, new))])
+    return table(["Factory", "Scenario", "Change", "Rule", "Its weighted tardiness", "look-ahead", "dynamic", "dynamic against the rule", "dynamic against look-ahead"], rows)
+
+
+def hidden_table(data: Data) -> str:
+    return _changes(data, ("normal", "combined"), HIDDEN, HIDDEN_SEEDS)
 
 
 def sensitivity_table(data: Data) -> str:
-    rows = []
-    for factory in FACTORIES:
-        for name, kind, change, label in SENSITIVITY:
-            rule = data.best[factory][kind]
-            old, ahead, new = (sensitive(data, factory, kind, change, label, m) for m in (rule, LOOK_AHEAD, DYNAMIC))
-            rows.append([FACTORY[factory], kind, name, rule, number(sum(old) / 10), number(sum(ahead) / 10), number(sum(new) / 10), interval(compare(old, new)), interval(compare(ahead, new))])
-    return table(["Factory", "Scenario", "Change", "Rule", "Its weighted tardiness", "look-ahead", "dynamic", "dynamic against the rule", "dynamic against look-ahead"], rows)
+    return _changes(data, ("combined",), SENSITIVITY, OTHER_SEEDS)
 
 
 def states_table(data: Data) -> str:
