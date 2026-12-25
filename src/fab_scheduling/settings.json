@@ -3,448 +3,448 @@
   "mini-fab": {
    "normal": {
     "FIFO": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 720,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 0,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 720,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 0,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 1.0,
+     "flow_factor": 1.0
     }
    },
    "busy": {
     "FIFO": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 1000000,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 0,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 1000000,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 3.0,
+     "flow_factor": 1.0
     }
    },
    "bottleneck": {
     "FIFO": {
      "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 240,
+     "setup_patience": 0,
      "batch_patience": 240,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 720,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 0,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 1.0,
+     "flow_factor": 1.0
     }
    },
    "breakdowns": {
     "FIFO": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 720,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 0,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 720,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 480,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 1.0,
+     "flow_factor": 2.0
     }
    },
    "urgent": {
     "FIFO": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 720,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 0,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 0,
+     "batch_patience": 1000000,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 1000000,
+     "batch_patience": 1000000,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 1000000,
+     "batch_patience": 1000000,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 3.0,
+     "flow_factor": 1.0
     }
    },
    "combined": {
     "FIFO": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 720,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 720,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 240,
-     "batch_patience": 240,
-     "by_weight": false,
+     "setup_patience": 0,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 720,
+     "batch_patience": 1000000,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 240,
-     "batch_patience": 240,
+     "setup_patience": 720,
+     "batch_patience": 1000000,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 3.0,
+     "flow_factor": 2.0
     }
    }
   },
   "synthetic": {
    "normal": {
     "FIFO": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
      "setup_patience": 120,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 360,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 0,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 1.0,
+     "flow_factor": 1.0
     }
    },
    "busy": {
     "FIFO": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 120,
+     "setup_patience": 360,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 480,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 360,
+     "batch_patience": 0,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 1.0,
+     "flow_factor": 1.0
     }
    },
    "bottleneck": {
     "FIFO": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 1000000,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 120,
+     "setup_patience": 360,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 1000000,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 3.0,
+     "flow_factor": 1.0
     }
    },
    "breakdowns": {
     "FIFO": {
-     "setup_patience": 120,
+     "setup_patience": 360,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 120,
-     "batch_patience": 120,
-     "by_weight": false,
+     "setup_patience": 360,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 3.0,
+     "flow_factor": 1.0
     }
    },
    "urgent": {
     "FIFO": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 120,
-     "batch_patience": 120,
-     "by_weight": false,
+     "setup_patience": 360,
+     "batch_patience": 480,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
      "by_weight": false,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 120,
-     "batch_patience": 120,
+     "setup_patience": 1000000,
+     "batch_patience": 0,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 1.0,
+     "flow_factor": 1.0
     }
    },
    "combined": {
     "FIFO": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "SPT": {
-     "setup_patience": 120,
-     "batch_patience": 120,
-     "by_weight": false,
+     "setup_patience": 360,
+     "batch_patience": 1000000,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "EDD": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "CR": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
-     "by_weight": false,
+     "by_weight": true,
      "look_ahead": 2.0,
      "flow_factor": 1.5
     },
     "ATC": {
-     "setup_patience": 120,
+     "setup_patience": 1000000,
      "batch_patience": 120,
      "by_weight": false,
-     "look_ahead": 2.0,
-     "flow_factor": 1.5
+     "look_ahead": 3.0,
+     "flow_factor": 1.0
     }
    }
   }
@@ -461,6 +461,24 @@
    "interval": 480,
    "most": 160,
    "work": 2.0
+  }
+ },
+ "best_rule": {
+  "mini-fab": {
+   "normal": "ATC",
+   "busy": "ATC",
+   "bottleneck": "ATC",
+   "breakdowns": "ATC",
+   "urgent": "ATC",
+   "combined": "ATC"
+  },
+  "synthetic": {
+   "normal": "ATC",
+   "busy": "ATC",
+   "bottleneck": "CR",
+   "breakdowns": "ATC",
+   "urgent": "ATC",
+   "combined": "ATC"
   }
  }
 }
