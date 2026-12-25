@@ -1,6 +1,8 @@
 import json
+import multiprocessing
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -100,3 +102,69 @@ def test_the_number_of_parallel_runs_follows_memory_and_heat():
 def test_facts_about_this_computer():
     assert free_memory() is None or 0 <= free_memory() <= 100
     assert memory_of(os.getpid()) > 10 and "ortools" in environment() and not any("/" in str(v) for v in environment().values())
+
+
+def _second_hangs(job, connection):
+    for record in experiments.results(job):
+        if record["method"] == "EDD":
+            time.sleep(60)
+        connection.send(record)
+
+
+def test_only_the_method_that_fails_is_a_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiments, "_child", _second_hangs)
+    out = tmp_path / "r.jsonl"
+    assert run([Job(CASE, ("FIFO", "EDD", "CR"), FEW)], out, 1, seconds=2.0, **CALM) == {"completed": 2, "timed out": 1}
+    assert {r["method"]: r["status"] for r in load(out)} == {"FIFO": "completed", "EDD": "timed out", "CR": "completed"}
+
+
+def test_the_time_limit_does_not_count_the_sleep_of_the_computer(tmp_path, monkeypatch):
+    jump = iter(range(0, 10**9, 7200))
+    monkeypatch.setattr(experiments.time, "time", lambda: float(next(jump)))
+    assert run([Job(CASE, ("FIFO",), FEW)], tmp_path / "r.jsonl", 1, **CALM) == {"completed": 1}
+
+
+def test_results_with_other_settings_are_not_mixed(tmp_path):
+    out = tmp_path / "r.jsonl"
+    run([Job(CASE, ("FIFO",), FEW)], out, 1, **CALM)
+    other = Settings({**FEW.rules, "FIFO": RuleSettings(0, 0)}, work=0.3)
+    with pytest.raises(ValueError, match="other settings"):
+        run([Job(CASE, ("FIFO",), other)], out, 1, **CALM)
+    assert load(out)[0]["settings"] == FEW.mark != other.mark and load(out)[0]["commit"]
+
+
+def test_a_fixed_plan_has_no_changes_to_report():
+    records = {r["method"]: r["stability"] for r in work_on(Job(CASE, (ORDER, LOOK_AHEAD), FEW))}
+    assert records[ORDER] == {"plans": 1, "moved_share": None, "mean_shift": None} and records[LOOK_AHEAD]["plans"] > 1
+
+
+def _write_and_wait(job, connection):
+    Path(job.label).write_text(str(os.getpid()))
+    time.sleep(60)
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _runner(folder):
+    experiments._child = _write_and_wait
+    run([Job(CASE, ("FIFO",), FEW, label=str(folder / "pid"))], folder / "r.jsonl", 1, **CALM)
+
+
+def test_nothing_goes_on_after_the_end_of_the_program(tmp_path):
+    runner = multiprocessing.get_context("spawn").Process(target=_runner, args=(tmp_path,))
+    runner.start()
+    until = time.monotonic() + 20
+    while not (tmp_path / "pid").exists() and time.monotonic() < until:
+        time.sleep(0.05)
+    time.sleep(0.1)
+    child = int((tmp_path / "pid").read_text())
+    assert _alive(child)
+    runner.terminate()
+    runner.join(10)
+    assert not _alive(child) and not runner.is_alive()

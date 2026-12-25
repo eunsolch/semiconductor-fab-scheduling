@@ -1,7 +1,7 @@
 """Many simulations, each in a process of its own, with limits of time and memory. The order of the results plays no role.
 
-A job is one problem and the methods that share work: all rules, or the two recoveries of one plan. Every result is written at once,
-so the same command continues after an interruption. Nothing is left out: a run that fails, takes too long, needs too much memory or
+A job is one problem and the methods that share work: all rules, or the two recoveries of one plan. The result of each method is
+written at once, so the same command continues after an interruption. The limits hold for each method. Nothing is left out: a run that fails, takes too long, needs too much memory or
 breaks a rule of the validator is a result, too.
 
 How many jobs run at the same time follows the free memory and the thermal state (``machine.capacity``). This cannot change a result:
@@ -9,11 +9,15 @@ the solver has one worker and a limit of work, not of time.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import multiprocessing
+import os
+import signal
+import sys
 import time
 import traceback
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +50,11 @@ class Settings:
 
     def plan(self, use_solver: bool = True) -> PlanSettings:
         return PlanSettings(self.window, self.interval, self.most, Limits(work=self.work, workers=self.workers), use_solver)
+
+    @property
+    def mark(self) -> str:
+        """A short name for exactly these settings. Results with different marks never stand in one file under the same key."""
+        return hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:12]
 
     def policies(self) -> list[RulePolicy]:
         return [RulePolicy(name, self.rules.get(name)) for name in RULES]
@@ -100,18 +109,22 @@ def outcome(scenario: Scenario, method: str, settings: Settings, solver: Solver 
     return trace, plan["log"]
 
 
-def work_on(job: Job) -> list[dict]:
-    """All methods of a job on the same problem, checked by the validator, with their metrics."""
-    scenario, found, plan = make(job.case), [], {}
+def _record(job: Job, method: str) -> dict:
+    return {"key": job.key(method), "case": asdict(job.case), "method": method, "label": job.label, "settings": job.settings.mark}
+
+
+def results(job: Job) -> Iterator[dict]:
+    """One method after the other on the same problem, each checked by the validator, with its metrics."""
+    scenario, plan = make(job.case), {}
     needs_solver = any(m in (ORDER, PRIORITY, DYNAMIC, REFERENCE) for m in job.methods)
     with Solver() as solver:
         for method in job.methods:
             began = time.perf_counter()
-            record = {"key": job.key(method), "case": asdict(job.case), "method": method, "label": job.label}
+            record = _record(job, method)
             try:
                 trace, log = outcome(scenario, method, job.settings, solver if needs_solver else None, plan)
             except Exception as error:
-                found.append({**record, "status": "failed", "error": f"{type(error).__name__}: {error}", "where": traceback.format_exc().splitlines()[-3:-1]})
+                yield {**record, "status": "failed", "error": f"{type(error).__name__}: {error}", "where": [line.strip().replace(str(Path(__file__).parent), "") for line in traceback.format_exc().splitlines()[-3:-1]]}
                 continue
             seconds = time.perf_counter() - began
             problems = check(scenario, trace)
@@ -119,56 +132,81 @@ def work_on(job: Job) -> list[dict]:
             if not problems:
                 record |= {"metrics": measure(scenario, trace), "makespan_validator": recompute(scenario, trace)["makespan"], "tardiness_validator": recompute(scenario, trace)["weighted_tardiness"]}
             if log:
-                record |= {"stability": stability(log), "plans": as_records(log)}
-            found.append(record)
-    return found
+                never = method in (ORDER, PRIORITY)  # their log belongs to the calculation of the first plan, which nothing replaces
+                record |= {"stability": {"plans": 1, "moved_share": None, "mean_shift": None} if never else stability(log), "plans": as_records(log)}
+            yield record
+
+
+def work_on(job: Job) -> list[dict]:
+    return list(results(job))
 
 
 def _child(job: Job, connection) -> None:
-    try:
-        connection.send(work_on(job))
-    except Exception as error:
-        connection.send(f"{type(error).__name__}: {error}")
+    for record in results(job):
+        connection.send(record)
 
 
-def _failure(job: Job, status: str, error: str) -> list[dict]:
-    return [{"key": job.key(m), "case": asdict(job.case), "method": m, "label": job.label, "status": status, "error": error} for m in job.methods]
+def _raise(number, frame) -> None:
+    raise SystemExit(f"stopped by signal {number}")
 
 
-def finished(path: Path) -> set[str]:
-    """Keys of all results in the file. A line that was cut off by an interruption is removed."""
+def finished(path: Path) -> dict[str, str]:
+    """{key: mark of the settings} of all results in the file. A line that was cut off by an interruption is removed."""
     if not path.exists():
-        return set()
-    lines, keys = path.read_text(encoding="utf-8").splitlines(keepends=True), set()
+        return {}
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
-        path.write_text("".join(lines[:-1]), encoding="utf-8")
         lines.pop()
-    for line in lines:
-        keys.add(json.loads(line)["key"])
-    return keys
+        path.write_text("".join(lines), encoding="utf-8")
+    return {r["key"]: r["settings"] for r in map(json.loads, lines)}
+
+
+@dataclass
+class _Active:
+    job: Job
+    process: multiprocessing.Process
+    connection: object
+    since: float  # start of the present method
+    looked: float
+    number: int = 0  # of the present method
+    peak: float = 0.0
 
 
 def run(jobs: Iterable[Job], out: Path, most: int = 4, *, seconds: float = SECONDS, memory: float = MEMORY_MB, say=print, look=None) -> dict:
     """Runs what is missing in ``out`` and returns how the results are distributed over the states."""
     look = look or (lambda: (machine.free_memory(), machine.thermal_state()))
     out.parent.mkdir(parents=True, exist_ok=True)
-    known = finished(out)
-    waiting = [j for j in jobs if any(j.key(m) not in known for m in j.methods)]
-    waiting = [replace(j, methods=tuple(m for m in j.methods if j.key(m) not in known)) for j in waiting]
-    context, active, total, done = multiprocessing.get_context("spawn"), {}, len(waiting), 0
-    starts, history, last, began = out.with_suffix(".environment.jsonl"), [], None, time.time()
-    with starts.open("a", encoding="utf-8") as file:
-        file.write(json.dumps({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": machine.commit(), "environment": machine.environment(), "jobs": total, "most": most}) + "\n")
+    known, waiting, version = finished(out), [], machine.commit()
+    for job in jobs:
+        for method in job.methods:
+            if known.get(job.key(method), job.settings.mark) != job.settings.mark:
+                raise ValueError(f"{out.name} contains {job.key(method)} with other settings. Use another file")
+        if missing := tuple(m for m in job.methods if job.key(m) not in known):
+            waiting.append(replace(job, methods=missing))
+    context, active, total, done = multiprocessing.get_context("spawn"), [], len(waiting), 0
+    notes, history, last, began = out.with_suffix(".environment.jsonl"), [], None, time.monotonic()
+    now = lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")  # noqa: E731
+    with notes.open("a", encoding="utf-8") as file:
+        used = {j.settings.mark: asdict(j.settings) for j in waiting}
+        file.write(json.dumps({"time": now(), "commit": version, "environment": machine.environment(), "jobs": total, "most": most, "settings": used}) + "\n")
     waiting.reverse()
+    before = {s: signal.signal(s, _raise) for s in (signal.SIGTERM, signal.SIGHUP)}  # so that no job is left behind
+    if sys.platform == "darwin":  # the Mac stays awake as long as this process lives
+        os.spawnlp(os.P_NOWAIT, "caffeinate", "caffeinate", "-i", "-w", str(os.getpid()))
     try:
         with out.open("a", encoding="utf-8") as file:
+
+            def write(entry: _Active, record: dict) -> None:
+                file.write(json.dumps({**record, "commit": version, "peak_mb": round(entry.peak)}, ensure_ascii=False) + "\n")
+                file.flush()
+
             while waiting or active:
                 free, heat = look()
                 allowed = machine.capacity(most, free, heat)
                 if not active and waiting:
                     allowed = max(allowed, 1)  # it always goes on, if only with one
                 if allowed != last:
-                    history.append({"seconds": round(time.time() - began), "allowed": allowed, "free_memory": free, "thermal": heat, "swap_mb": machine.swap_mb()})
+                    history.append({"seconds": round(time.monotonic() - began), "allowed": allowed, "free_memory": free, "thermal": heat, "swap_mb": machine.swap_mb()})
                     last = allowed
                 while waiting and len(active) < allowed:
                     job = waiting.pop()
@@ -176,68 +214,61 @@ def run(jobs: Iterable[Job], out: Path, most: int = 4, *, seconds: float = SECON
                     process = context.Process(target=_child, args=(job, other))
                     process.start()
                     other.close()
-                    active[process.pid] = [job, process, mine, time.time(), 0.0]
-                time.sleep(0.05)
-                for pid, entry in list(active.items()):
-                    job, process, connection, started, peak = entry
-                    found = None
-                    if connection.poll():
+                    active.append(_Active(job, process, mine, time.monotonic(), time.monotonic()))
+                time.sleep(0.02)
+                for entry in list(active):
+                    alive, failure = entry.process.is_alive(), None  # before the pipe is read, so that no last result is missed
+                    while entry.number < len(entry.job.methods) and entry.connection.poll():
                         try:
-                            found = connection.recv()
+                            write(entry, entry.connection.recv())
                         except EOFError:
-                            found = "the process ended without a result"
-                        if isinstance(found, str):
-                            found = _failure(job, "failed", found)
-                    elif not process.is_alive():
-                        found = _failure(job, "failed", f"the process ended with code {process.exitcode}")
-                    elif time.time() - started > seconds:
-                        found = _failure(job, "timed out", f"more than {seconds:.0f} seconds")
-                    elif int(20 * (time.time() - started)) % 20 == 0:  # about once in a second
-                        entry[4] = peak = max(peak, machine.memory_of(pid))
-                        if peak > memory:
-                            found = _failure(job, "out of memory", f"more than {memory:.0f} MB")
-                    if found is None:
-                        continue
-                    for child in _family(pid):
-                        _stop(child)
-                    process.kill()
-                    process.join()
-                    connection.close()
-                    del active[pid]
+                            break
+                        entry.number, entry.since = entry.number + 1, time.monotonic()
+                    if entry.number < len(entry.job.methods):
+                        if time.monotonic() - entry.looked > 1:
+                            entry.looked = time.monotonic()
+                            entry.peak = max(entry.peak, machine.memory_of(entry.process.pid))
+                        if not alive:
+                            failure = "failed", f"the process ended with code {entry.process.exitcode}"
+                        elif time.monotonic() - entry.since > seconds:
+                            failure = "timed out", f"more than {seconds:.0f} seconds"
+                        elif entry.peak > memory:
+                            failure = "out of memory", f"more than {memory:.0f} MB"
+                        if failure is None:
+                            continue
+                        write(entry, {**_record(entry.job, entry.job.methods[entry.number]), "status": failure[0], "error": failure[1]})
+                        if rest := entry.job.methods[entry.number + 1 :]:  # the others get a process of their own
+                            waiting.append(replace(entry.job, methods=rest))
+                            total += 1
+                    _end(entry.process)
+                    entry.connection.close()
+                    active.remove(entry)
                     done += 1
-                    for record in found:
-                        file.write(json.dumps({**record, "peak_mb": round(peak)}, ensure_ascii=False) + "\n")
-                    file.flush()
                     if done % 25 == 0 or done == total:
-                        say(f"{done} of {total} jobs, {time.time() - began:.0f} s, {len(active)} running, free memory {free}%, thermal {heat}", flush=True)
+                        say(f"{done} of {total} jobs, {time.monotonic() - began:.0f} s, {len(active)} running, free memory {free}%, thermal {heat}", flush=True)
     finally:
-        for pid, (_, process, *_) in active.items():
-            for child in _family(pid):
-                _stop(child)
-            process.kill()
-        with starts.open("a", encoding="utf-8") as file:
-            file.write(json.dumps({"ended": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seconds": round(time.time() - began), "jobs_done": done, "concurrency": history}) + "\n")
+        for entry in active:
+            _end(entry.process)
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        with notes.open("a", encoding="utf-8") as file:
+            file.write(json.dumps({"ended": now(), "seconds": round(time.monotonic() - began), "jobs_done": done, "concurrency": history}) + "\n")
     states: dict[str, int] = {}
-    for line in out.read_text(encoding="utf-8").splitlines():
-        status = json.loads(line)["status"]
-        states[status] = states.get(status, 0) + 1
+    for record in load(out):
+        states[record["status"]] = states.get(record["status"], 0) + 1
     return states
 
 
-def _family(pid: int) -> list[int]:
-    """The children of a process: its solver."""
-    table = [tuple(map(int, line.split())) for line in machine.output("ps", "-axo", "pid=,ppid=").splitlines()]
-    return [child for child, parent in table if parent == pid]
-
-
-def _stop(pid: int) -> None:
-    import os
-    import signal
-
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except OSError:
-        pass
+def _end(process) -> None:
+    """Stops a job together with its solver."""
+    table = [tuple(map(int, line.split())) for line in machine.output("ps", "-axo", "pid=,ppid=").splitlines()] if process.is_alive() else []
+    for child in [pid for pid, parent in table if parent == process.pid]:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except OSError:
+            pass
+    process.kill()
+    process.join()
 
 
 def load(path: Path) -> list[dict]:

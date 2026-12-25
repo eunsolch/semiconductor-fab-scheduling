@@ -14,7 +14,8 @@ How a plan is made (rolling horizon):
 
 ``FixedPlanPolicy`` keeps its first plan and never optimizes again. Two ways to recover: with "order", every machine keeps its order,
 and delays move everything to the right. With "priority", the planned starts are only priorities: a free machine takes the waiting
-lot that the plan wanted to start first, on whatever machine. Urgent lots, which the plan does not contain, come first.
+lot that the plan wanted to start first, on whatever machine. It uses the frame of the rules (urgent lots first, setups, batches)
+with the patience that the pilot chose for ATC.
 """
 from __future__ import annotations
 
@@ -286,10 +287,10 @@ class PlanningPolicy:
             answer = self.solver(problem, self.settings.limits)
             entry.status, entry.gap, entry.work, entry.solver_seconds, entry.braked = answer.status, answer.gap, answer.work, answer.seconds, answer.braked
             known = value_of(problem, reference)
-            if answer.status in ("INFEASIBLE", "MODEL_INVALID"):
-                entry.fault = f"{answer.status}, although {entry.chosen} has a schedule"
-            elif answer.status == "OPTIMAL" and answer.value > known:
-                entry.fault = f"OPTIMAL with {answer.value}, although {entry.chosen} reaches {known}"
+            if answer.status in ("INFEASIBLE", "MODEL_INVALID") or answer.fault:
+                entry.fault = f"{answer.fault or answer.status}, although {entry.chosen} has a schedule"
+            elif answer.bound is not None and answer.bound > min(known, answer.value) + 1e-6:
+                entry.fault = f"a proven bound of {answer.bound:.0f}, although {min(known, answer.value)} is possible"
             if answer.runs:
                 inside = {task for run in problem.hint for task in run.tasks}
                 other = as_plan(list(answer.runs), [r for r in rest if not inside.issuperset(r.tasks)])
@@ -304,7 +305,7 @@ class PriorityPolicy(RulePolicy):
     """The frame of the dispatching rules, with the planned start as rank."""
 
     def __init__(self, plan: Plan, settings: RuleSettings):
-        super().__init__("FIFO", settings)
+        super().__init__("FIFO", replace(settings, by_weight=False))
         self.name = "plan as priorities"
         planned = {task: run.start for runs in plan.values() for run in runs for task in run.tasks}
         self.rank = lambda now, view, settings: planned.get((view.lot.name, view.step), -1)
@@ -341,7 +342,7 @@ def disclosed(scenario: Scenario) -> Scenario:
     for m in scenario.factory.machines:
         spans = [(w.start, w.end) for w in scenario.maintenance if w.machine == m.name] + [(b.start, b.start + b.minutes) for b in scenario.breakdowns if b.machine == m.name]
         windows += [Window(m.name, a, b) for a, b in unavailable(spans)]
-    return replace(scenario, lots=tuple(replace(lot, urgent=False) for lot in scenario.lots), maintenance=tuple(windows), breakdowns=())
+    return replace(scenario, maintenance=tuple(windows), breakdowns=(), known=True)
 
 
 def stability(log: list[Replan]) -> dict:

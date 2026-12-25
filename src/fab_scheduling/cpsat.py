@@ -89,7 +89,6 @@ class Limits:
     seconds: float = 120.0
     workers: int = 1
     seed: int = 1
-    neighbours: int = 40  # each run may follow only this many others, the nearest ones in the hint
     complete: float = 0.2  # share of the work for the complete problem; the rest is for the search in neighbourhoods
 
 
@@ -107,6 +106,7 @@ class Answer:
     work: float = 0.0
     braked: bool = False  # stopped by the clock: this result cannot be reproduced
     steps: int = 0  # neighbourhoods that were searched
+    fault: str = ""  # an answer that cannot be right
 
     @property
     def gap(self) -> float | None:
@@ -131,7 +131,10 @@ class _Model:
         everything = max([now, *(j.ready for j in problem.jobs), *(u.free for u in problem.units)])
         longest = max(self.setups.values(), default=0)
         everything += sum(o.minutes + longest for j in problem.jobs for o in j.operations)
-        everything += sum(b - max(a, now) + max((o.minutes for j in problem.jobs for o in j.operations), default=0) for u in problem.units for a, b in u.stops if a < everything)
+        margin = longest + max(o.minutes for j in problem.jobs for o in j.operations)
+        for a, b in sorted(s for u in problem.units for s in u.stops):  # nothing may fit any more before a stop, so its margin is lost, too
+            if b > now and a < everything:
+                everything += b - max(a, now) + margin
         if problem.hint:  # a schedule that lasts three times as long as a simple rule is of no interest
             last = max(r.start for r in problem.hint) + max(o.minutes for j in problem.jobs for o in j.operations)
             everything = min(everything, now + 3 * (last - now) + longest)
@@ -207,7 +210,7 @@ class _Model:
             followers = defaultdict(list)
             for i, task in enumerate(tasks):
                 options = []
-                for leader in tasks[max(0, i - self.limits.neighbours) : i]:
+                for leader in tasks[:i]:
                     if leader[0] == task[0] or task in self.kept and self.kept[leader] is not self.kept[task]:
                         continue
                     f = self.follow[task, leader] = self.model.new_bool_var(f"f{task}{leader}")
@@ -240,10 +243,9 @@ class _Model:
         """An order of all runs on this machine. Node 0 stands for the state before the first and after the last run."""
         model, arcs = self.model, []
         needs = [self.of[t].setup for t in tasks]
+        if not all(needs):
+            raise ValueError(f"{unit.name} has operations with and without a setup state")
         minutes = {(a, b): 0 if not a or not b or a == b else self.setups[a, b] for a in {unit.setup, *needs} for b in set(needs)}
-        place = {t: self.planned[t].start if t in self.planned else 0 for t in tasks}
-        near = sorted(range(len(tasks)), key=lambda i: (place[tasks[i]], tasks[i]))
-        rank = {i: r for r, i in enumerate(near)}
         before = defaultdict(list)  # possible setups before each run, with the arc that causes them
         kept = self._keep_order(tasks)
         follows = dict(zip(kept, kept[1:]))
@@ -257,7 +259,7 @@ class _Model:
             before[j].append((first, minutes[unit.setup, needs[j]]))
             self.arcs[unit.name, None, task], self.arcs[unit.name, task, None] = first, last
             for i, other in enumerate(tasks):
-                if i == j or other[0] == task[0] and other[1] > task[1] or abs(rank[i] - rank[j]) > self.limits.neighbours:
+                if i == j or other[0] == task[0] and other[1] > task[1]:
                     continue
                 if other in self.kept and task in self.kept and follows.get(other) != task:
                     continue
@@ -431,7 +433,7 @@ def solve(problem: Problem, limits: Limits | None = None) -> Answer:
     braked = status not in ("OPTIMAL", "INFEASIBLE") and used < 0.98 * share * limits.work
     if not best.runs or status in ("INFEASIBLE", "MODEL_INVALID"):  # with a hint, "infeasible" is a mistake that the caller reports
         return Answer(status, seconds=time.perf_counter() - began, work=used, braked=braked)
-    second, steps = "", 0
+    second, steps, fault = "", 0, ""
     if status == "OPTIMAL" or share == 0.7:
         model.model.add(model.first <= best.result[0])
         model.model.clear_hints()
@@ -451,7 +453,9 @@ def solve(problem: Problem, limits: Limits | None = None) -> Answer:
             part.model.minimize(part.first * part.longest_total + part.total)  # the first objective decides, whatever the second one is
             before = best.result
             found, more, _ = _search(part, best, STEP, left())
+            if found in ("INFEASIBLE", "MODEL_INVALID"):  # impossible: the present solution is always one of the part
+                fault = f"{found} in a neighbourhood"
             choice.learn(found, best.result < before)
             used, steps = used + more + OVERHEAD, steps + 1
             braked = left() <= 0
-    return Answer(status, best.runs, best.result[0], bound, best.result[1], second, time.perf_counter() - began, used, braked, steps)
+    return Answer(status, best.runs, best.result[0], bound, best.result[1], second, time.perf_counter() - began, used, braked, steps, fault)

@@ -7,6 +7,8 @@ finished. The simulator keeps no planned starts, so a plan that is out of date c
 A stop (breakdown or maintenance) during a run: work stands still, the lots stay in the machine, and it continues afterwards. With
 ``RESTART``, a breakdown destroys the work of the run, and its lots wait again for the same step on any eligible machine. A setup
 counts as done as soon as its run has started. No lot is ever lost.
+
+If a scenario has hidden factors, a run takes longer or shorter than planned. The observation always shows the planned end.
 """
 from __future__ import annotations
 
@@ -89,6 +91,7 @@ class _Unit:
     started: int = 0
     setup_minutes: int = 0
     left: int = 0  # work that is still to do
+    hidden: int = 0  # real minus planned work of this run, which nobody knows
     since: int = 0  # working since; only if nothing stops it
     maintained: bool = False
     broken_since: int | None = None
@@ -121,16 +124,18 @@ class Simulator:
         self.now = begin.now if begin else 0
         self.units = {m.name: _Unit(m.name) for m in self.factory.machines}
         self.lots: dict[str, LotView] = {}
-        self.unknown = {lot.name: lot for lot in scenario.lots if lot.urgent and lot.release > self.now} if not begin else {}
+        self.unknown = {lot.name: lot for lot in scenario.lots if lot.urgent and lot.release > self.now} if not begin and not scenario.known else {}
         self.runs: list[Run] = []
         self.events: list[Event] = []
         self._told = 0
         self._heap: list[tuple[int, int, int, str, str, int]] = []
         self._count = 0
+        # The expected end of a run that is taken over already contains the maintenance before it
+        contained = {name: view.until for name, view in begin.machines.items() if view.tasks} if begin else {}
+        maintenance = [w for w in scenario.maintenance if w.end > self.now and w.start >= contained.get(w.machine, 0)]
         self.windows: dict[str, list[tuple[int, int]]] = {m.name: [] for m in self.factory.machines}  # without those that are over
-        for w in sorted(scenario.maintenance, key=lambda w: w.start):
-            if w.end > self.now:
-                self.windows[w.machine].append((w.start, w.end))
+        for w in sorted(maintenance, key=lambda w: w.start):
+            self.windows[w.machine].append((w.start, w.end))
         for windows in self.windows.values():
             windows.reverse()  # the next one is at the end
         self.left = len(scenario.lots)
@@ -141,7 +146,7 @@ class Simulator:
             if lot.name not in self.unknown:
                 self.lots[lot.name] = LotView(lot, lot.first_step, PLANNED, lot.release)
             self._push(max(lot.release, self.now), RELEASE, "release", lot.name)
-        for w in scenario.maintenance:
+        for w in maintenance:
             if w.start >= self.now:
                 self._push(w.start, STOP, "maintenance", w.machine)
                 self._push(w.end, BACK, "maintained", w.machine)
@@ -170,9 +175,10 @@ class Simulator:
     # --- What happens ---------------------------------------------------------------------
 
     def _release(self, name: str) -> None:
-        lot = self.unknown.pop(name, None) or self.lots[name].lot
+        surprise = name in self.unknown
+        lot = self.unknown.pop(name) if surprise else self.lots[name].lot
         self.lots[name] = LotView(lot, lot.first_step if name not in self.lots else self.lots[name].step, WAITING, self.now)
-        self._note("urgent" if lot.urgent else "release", name)
+        self._note("urgent" if surprise else "release", name)
 
     def _finish(self, unit: _Unit) -> None:
         self.runs.append(Run(unit.name, unit.tasks, unit.started, unit.setup_minutes, self.now))
@@ -228,7 +234,7 @@ class Simulator:
         if not unit.tasks and not unit.stopped:
             return MachineView(True, self.now, unit.setup)
         if unit.tasks and not unit.stopped:  # it was only started because it ends before the next maintenance, unless a breakdown came
-            until = self.now + unit.left - (self.now - unit.since)
+            until = self.now + max(1, unit.left - unit.hidden - (self.now - unit.since))
             if not self.windows[unit.name] or until <= self.windows[unit.name][-1][0]:
                 return MachineView(False, until, unit.setup, unit.tasks)
         stops = self.windows[unit.name][::-1][:20]  # no run or repair lasts longer than that
@@ -239,7 +245,7 @@ class Simulator:
             stops.append((self.now, unit.back))
         stops = unavailable(stops)
         if unit.tasks:
-            left = unit.left if unit.stopped else unit.left - (self.now - unit.since)
+            left = max(1, unit.left - unit.hidden - (0 if unit.stopped else self.now - unit.since))
             return MachineView(False, end_of_work(self.now, left, stops), unit.setup, unit.tasks, unit.broken_since is not None)
         return MachineView(False, stops[0][1], unit.setup, (), unit.broken_since is not None)
 
@@ -275,7 +281,9 @@ class Simulator:
         work = unit.setup_minutes + steps[0].minutes
         if not now.fits(start.machine, work):
             refuse("it would run into the maintenance")
-        unit.setup, unit.tasks, unit.started, unit.left = steps[0].setup or unit.setup, tuple(start.tasks), self.now, work
+        unit.setup, unit.tasks, unit.started = steps[0].setup or unit.setup, tuple(start.tasks), self.now
+        unit.left = unit.setup_minutes + self.scenario.minutes(unit.tasks, steps[0])
+        unit.hidden = unit.left - work
         for name, _ in start.tasks:
             self.lots[name] = replace(self.lots[name], state=RUNNING)
         self._note("start", start.machine)

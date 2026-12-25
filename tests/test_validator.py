@@ -56,6 +56,10 @@ def changed(number, **values):
     ("a breakdown without effect", changed(6, end=185), "ends at 185 instead of 205"),
     ("destroyed without a reason", changed(0, done=False), "counts as destroyed"),
     ("too many lots in a batch", changed(1, tasks=(("a", 0), ("b", 0), ("a", 0), ("b", 0))), "4 lots, but there is room for 3"),
+    ("one minute before the release", changed(1, start=9, end=69), "b: starts at 9, before its release"),
+    ("one minute before the end of the step before", changed(4, start=124, end=134), "a: step 2 starts at 124, before step 1 has ended"),
+    ("one minute of overlap", changed(7, start=169, end=202), "L: the runs at 135 and 169 overlap"),
+    ("two steps in the wrong order", (*RUNS[:7], Run("E2", (("b", 2),), 80, 0, 90), RUNS[7]), "b: step 2 follows step 0"),
     ("the same lot twice in a batch", changed(1, tasks=(("a", 0), ("a", 0), ("b", 0))), "the same lot twice"),
     ("an empty run", (*RUNS, Run("E1", (), 300, 0, 310)), "no lots"),
     ("time that is not whole", changed(0, start=0.5), "whole minutes"),
@@ -86,6 +90,15 @@ def test_a_destroyed_run_is_repeated(little):
     assert check(s, Trace(right, ())) == []
     assert any("ends at 35 instead of 5" in p for p in check(s, Trace((Run("E1", (("a", 4),), 0, 0, 35),), ())))
     assert any("a: step 4 is missing" in p for p in check(s, Trace(right[:1], ())))
+    twice = replace(s, breakdowns=(Breakdown("E1", 12, 2), Breakdown("E1", 5, 5)))  # the order of the list plays no role
+    assert check(twice, Trace((right[0], Run("E1", (("a", 4),), 14, 0, 29)), ())) == []
+
+
+def test_real_times_can_differ_from_the_planned_ones(little):
+    s = Scenario("hidden", 0, little, (Lot("a", "P", 0, 99), Lot("b", "P", 0, 99)), factors={("a", 0): 1.2, ("b", 0): 0.9, ("a", 1): 1.25})
+    batch = Run("F1", (("a", 0), ("b", 0)), 0, 0, 63)  # the mean factor of a batch is 1.05
+    found = check(s, Trace((batch, Run("L", (("a", 1),), 63, 0, 88)), ()))
+    assert not any("ends at" in p for p in found) and any("ends at 60 instead of 63" in p for p in check(s, Trace((replace(batch, end=60),), ())))
 
 
 def test_a_scenario_without_a_schedule_is_not_accepted(scenario):

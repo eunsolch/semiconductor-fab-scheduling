@@ -209,7 +209,7 @@ def test_a_rule_takes_over_when_the_solver_crashes_or_hangs(problem, serve, stat
 
 
 @pytest.mark.parametrize("answer, fault", [
-    (Answer("INFEASIBLE"), "INFEASIBLE, although"), (Answer("UNKNOWN"), ""), (Answer("ERROR ValueError"), ""), (Answer("OPTIMAL", (), 10**9), "OPTIMAL with 1000000000"),
+    (Answer("INFEASIBLE"), "INFEASIBLE, although"), (Answer("UNKNOWN"), ""), (Answer("ERROR ValueError"), ""), (Answer("FEASIBLE", (), 10**9, 10**8), "a proven bound of 100000000"), (Answer("FEASIBLE", fault="strange"), "strange, although"),
 ])
 def test_wrong_or_missing_answers_are_noticed_and_replaced(problem, answer, fault):
     policy = dynamic(lambda problem, limits: answer)
@@ -217,8 +217,18 @@ def test_wrong_or_missing_answers_are_noticed_and_replaced(problem, answer, faul
     assert check(problem, trace) == [] and all(r.fault.startswith(fault) and bool(r.fault) == bool(fault) for r in policy.log) and "solver" not in {r.chosen for r in policy.log}
 
 
+def test_a_wrong_proof_of_the_real_solver_is_noticed(problem):
+    """The solver gets a harder problem: every lot is ready 500 minutes later. Its proof cannot be right for the real one."""
+    def wrong(p, limits):
+        return solve(replace(p, jobs=tuple(replace(j, ready=j.ready + 500) for j in p.jobs), hint=()), Limits(work=3))
+
+    policy = dynamic(wrong)
+    trace = simulate(problem, policy)
+    assert check(problem, trace) == [] and "a proven bound" in policy.log[0].fault
+
+
 def test_a_plan_that_is_not_better_is_not_used(problem):
-    policy = dynamic(lambda problem, limits: Answer("FEASIBLE", problem.hint, 0))  # says that it is perfect, but it is the reference
+    policy = dynamic(lambda problem, limits: Answer("FEASIBLE", problem.hint, 10**9))  # says that it is perfect, but it is the reference
     simulate(problem, policy)
     assert "solver" not in {r.chosen for r in policy.log}
 
@@ -237,11 +247,25 @@ def test_the_solver_in_its_own_process_gives_the_same_answer(problem):
 def test_a_schedule_with_full_knowledge_is_possible_in_the_real_scenario(case):
     s = make(case)
     known = disclosed(s)
-    assert not known.breakdowns and not any(lot.urgent for lot in known.lots) and len(known.lots) == len(s.lots)
-    trace = simulate(known, RulePolicy("EDD"))
+    seen = []
+
+    class Watch(RulePolicy):
+        def decide(self, now):
+            seen.append(now)
+            return super().decide(now)
+
+    trace = simulate(known, Watch("EDD"))
+    urgent = {lot.name for lot in s.lots if lot.urgent}
+    assert not known.breakdowns and known.lots == s.lots and urgent and urgent <= set(seen[0].lots) and not any(e.kind == "urgent" for e in trace.events)
     assert check(s, trace) == [] and recompute(s, trace)["weighted_tardiness"] == recompute(known, trace)["weighted_tardiness"]
 
 
 def test_overlapping_maintenance_and_breakdown_are_one_window():
     s = Scenario("overlap", 0, LITTLE, lots(4), (Window("E1", 10, 30),), (Breakdown("E1", 20, 25), Breakdown("E1", 60, 5)))
     assert disclosed(s).maintenance == (Window("E1", 10, 45), Window("E1", 60, 65))
+
+
+def test_the_weight_of_a_lot_does_not_change_a_plan_of_priorities():
+    s = Scenario("weights", 0, LITTLE, (Lot("a", "P", 0, 500, 1, first_step=4), Lot("b", "P", 0, 500, 9, first_step=4)))
+    plan = as_plan([PlannedRun("E1", (("a", 4),), 0), PlannedRun("E1", (("b", 4),), 15)])
+    assert [r.tasks[0][0] for r in simulate(s, PriorityPolicy(plan, RuleSettings(by_weight=True))).runs] == ["a", "b"]

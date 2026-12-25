@@ -5,7 +5,8 @@ All rules share the same frame, so that they differ only in how they rank lots:
 1. Urgent lots first (or every class of weight, if ``by_weight`` is set).
 2. On machines with setups, lots that need no setup come first, until another lot has waited longer than ``setup_patience``.
 3. A batch machine takes the family of the best lot and fills it up. A batch that is not full waits until its oldest lot has waited
-   ``batch_patience`` minutes, but not if it holds an urgent lot, and not if no other lot can join it any more.
+   ``batch_patience`` minutes, but not if it holds an urgent lot, not if no other lot can join it any more, and not longer than until
+   the last minute at which it still fits before the next maintenance.
 4. The rule itself. Ties are broken by arrival at the machine, release, and name.
 
 A lot is not started if the run would not end before the next maintenance. ``RuleSettings`` are chosen on pilot seeds.
@@ -124,11 +125,11 @@ class RulePolicy:
             ready = []
             for family, entries in families.items():
                 batch = entries[: machine.batch]
-                oldest = min(view.since for _, view, _, _ in entries)
-                if len(batch) == machine.batch or any(v.lot.urgent for _, v, _, _ in batch) or now.now - oldest >= self.settings.batch_patience or not self._more_can_come(now, family, waiting):
+                oldest, minutes = min(view.since for _, view, _, _ in entries), entries[0][2].minutes
+                if len(batch) == machine.batch or any(v.lot.urgent for _, v, _, _ in batch) or now.now - oldest >= self.settings.batch_patience or not now.fits(machine.name, minutes + 1) or not self._more_can_come(now, family, waiting):
                     ready.append((keys[batch[0][0]][0], len(batch) < machine.batch, keys[batch[0][0]], batch))
                 else:
-                    wake.append(oldest + self.settings.batch_patience)
+                    wake.append(min(oldest + self.settings.batch_patience, now.coming.get(machine.name, 10**9) - minutes))
             if ready:
                 batch = min(ready, key=lambda r: r[:3])[3]
                 starts.append(Start(machine.name, tuple((name, view.step) for name, view, _, _ in batch)))

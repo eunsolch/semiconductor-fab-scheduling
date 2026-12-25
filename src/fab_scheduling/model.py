@@ -27,7 +27,7 @@ class Step:
     minutes: int
     machines: tuple[str, ...]  # the eligible ones
     family: str = ""  # on batch machines: only lots of the same family can run together
-    setup: str = ""  # the state that the machine needs; "" means that any state will do
+    setup: str = ""  # the state that the machine needs; "" on machines without setups
 
 
 @dataclass(frozen=True)
@@ -74,6 +74,7 @@ class Factory:
         if len(known) != len(self.machines):
             raise ValueError("two machines have the same name")
         families: dict[str, tuple] = {}
+        stateful: dict[str, bool] = {}
         for product, route in self.routes.items():
             if not route:
                 raise ValueError(f"product {product} has no steps")
@@ -87,6 +88,8 @@ class Factory:
                 batching = {known[name].batch > 1 for name in step.machines}
                 if len(batching) > 1 or batching != {bool(step.family)}:
                     raise ValueError(f"{where}: a family belongs to steps on batch machines, and only to them")
+                if any(stateful.setdefault(name, bool(step.setup)) != bool(step.setup) for name in step.machines):
+                    raise ValueError(f"{where}: a machine cannot have steps with and without a setup state")
                 if step.family and step.setup:
                     raise ValueError(f"{where}: batch machines with setups are not supported")
                 if step.family and families.setdefault(step.family, (step.minutes, step.machines)) != (step.minutes, step.machines):
@@ -115,6 +118,14 @@ class Scenario:
     observed: int = 0  # throughput, work in progress and utilization are measured from 0 to here
     limit: int = 10**7  # a simulation that gets here has failed
     interruption: str = RESUME
+    known: bool = False  # nothing is a surprise: urgent lots are visible from the beginning
+    factors: Mapping[Task, float] = field(default_factory=dict)  # hidden: real processing time of a step / planned time, 1 if missing
+
+    def minutes(self, tasks: tuple[Task, ...], step: Step) -> int:
+        """The real processing time of a run. A batch has the mean factor of its lots. Nobody knows it before the run has ended."""
+        if not self.factors:
+            return step.minutes
+        return max(1, round(step.minutes * sum(self.factors.get(t, 1.0) for t in tasks) / len(tasks)))
 
     def __post_init__(self):
         if self.interruption not in (RESUME, RESTART):

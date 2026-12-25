@@ -165,7 +165,8 @@ def scenarios(draw):
                 length = draw(st.integers(1, 80))
                 spans[kind].append(kind(m.name, at, at + length if kind is Window else length))
                 at += length
-    return Scenario("random", 0, LITTLE, tuple(lots), tuple(spans[Window]), tuple(spans[Breakdown]), 300, interruption=draw(st.sampled_from([RESUME, RESTART])))
+    factors = {(lot.name, k): draw(st.floats(0.7, 1.4)) for lot in lots for k in range(len(LITTLE.routes[lot.product]))} if draw(st.booleans()) else {}
+    return Scenario("random", 0, LITTLE, tuple(lots), tuple(spans[Window]), tuple(spans[Breakdown]), 300, interruption=draw(st.sampled_from([RESUME, RESTART])), factors=factors)
 
 
 policies = st.builds(RulePolicy, st.sampled_from(sorted(RULES)), st.builds(RuleSettings, st.sampled_from([0, 30, 10**6]), st.sampled_from([0, 45, 10**6]), st.booleans()))
@@ -189,8 +190,11 @@ def test_no_decision_depends_on_the_future(scenario, policy, moment, data):
     last = {b.machine: b.start + b.minutes for b in longer}
     new = tuple(Breakdown(m.name, max(last.get(m.name, 0), moment) + data.draw(st.integers(1, 100)), data.draw(st.integers(1, 90))) for m in LITTLE.machines)
     lots = tuple(lot for lot in scenario.lots if not (lot.urgent and lot.release > moment)) + (Lot("surprise", "P", moment + 1, 0, 9, urgent=True),)
-    other = replace(scenario, breakdowns=longer + new, lots=lots)
-    events = simulate(scenario, policy).events
+    trace = simulate(scenario, policy)
+    later = {t for r in trace.runs if r.start > moment for t in r.tasks} - {t for r in trace.runs if r.start <= moment for t in r.tasks}
+    factors = {t: 2.5 - f if t in later else f for t, f in scenario.factors.items()}
+    other = replace(scenario, breakdowns=longer + new, lots=lots, factors=factors)
+    events = trace.events
     until = min(moment, events[-1].time)  # the other one goes on, because it has another lot
     known = [e for e in events if e.time <= until]
     assert known == [e for e in simulate(other, policy).events if e.time <= until][: len(known)]
@@ -199,7 +203,7 @@ def test_no_decision_depends_on_the_future(scenario, policy, moment, data):
 @settings(max_examples=150, deadline=None)
 @given(scenarios(), policies, st.integers(0, 200))
 def test_a_projection_is_right_if_nothing_unexpected_happens(scenario, policy, moment):
-    calm = replace(scenario, breakdowns=(), lots=tuple(replace(lot, urgent=False) for lot in scenario.lots))
+    calm = replace(scenario, breakdowns=(), factors={}, lots=tuple(replace(lot, urgent=False) for lot in scenario.lots))
     found = []
 
     class Projecting:
@@ -214,6 +218,67 @@ def test_a_projection_is_right_if_nothing_unexpected_happens(scenario, policy, m
     if found:
         start, _, future = found[0]
         assert {(r.machine, r.tasks, r.end) for r in future.runs} == {(r.machine, r.tasks, r.end) for r in real.runs if r.end > start or r.start == start}
+
+
+@settings(max_examples=200, deadline=None)
+@given(scenarios(), policies, st.data())
+def test_a_projection_is_right_during_a_repair_of_the_expected_length(scenario, policy, data):
+    """One breakdown for each machine, which lasts exactly the mean. After all of them have begun, the projection is the future."""
+    breakdowns = tuple(Breakdown(m.name, data.draw(st.integers(1, 150)), 40) for m in LITTLE.machines)
+    s = replace(scenario, breakdowns=breakdowns, factors={}, interruption=RESUME, lots=tuple(replace(lot, urgent=False) for lot in scenario.lots))
+    last, found = max(b.start for b in breakdowns), []
+
+    class Projecting:
+        name = "projecting"
+
+        def decide(self, now):
+            late_in_a_repair = any(b.start + 30 < now.now < b.start + 40 for b in breakdowns)  # then the estimate is another quarter
+            if now.now >= last and not late_in_a_repair and not found:
+                found.append((now.now, now, project(now, policy)))
+            return policy.decide(now)
+
+    real = simulate(s, Projecting())
+    if found:
+        start, now, future = found[0]
+        assert {(r.machine, r.tasks, r.end) for r in future.runs} == {(r.machine, r.tasks, r.end) for r in real.runs if r.end > start or r.start == start}
+        assert all(r.end == now.machines[r.machine].until for r in future.runs if r.tasks == now.machines[r.machine].tasks)
+
+
+def test_the_expected_end_contains_the_maintenance_only_once():
+    s = one([Lot("a", "P", 0, 0, first_step=4)], maintenance=(Window("E1", 50, 60),), breakdowns=(Breakdown("E1", 5, 40),))
+    seen = {}
+
+    class Watch(RulePolicy):
+        def decide(self, now):
+            if now.now:
+                seen[now.now] = now.machines["E1"].until, project(now, RulePolicy("FIFO")).runs[-1].end
+            return super().decide(now)
+
+    assert simulate(s, Watch("FIFO")).runs[0].end == 65 and seen == {5: (65, 65), 45: (65, 65), 50: (65, 65), 60: (65, 65)}
+
+
+def test_hidden_times_are_not_shown():
+    """The run of 15 minutes takes 21. The observation says 15, and then always one more minute."""
+    s = one([Lot("a", "P", 0, 0, first_step=4), Lot("b", "P", 10, 0, first_step=4), Lot("c", "P", 18, 0, first_step=4)], factors={("a", 4): 1.4, ("b", 4): 0.6})
+    seen = {}
+
+    class Watch(RulePolicy):
+        def decide(self, now):
+            seen[now.now] = now.machines["E1"].until
+            return super().decide(now)
+
+    assert [(r.start, r.end) for r in simulate(s, Watch("FIFO")).runs] == [(0, 21), (21, 30), (30, 45)]
+    assert seen == {0: 0, 10: 15, 18: 19, 21: 21, 30: 30}
+
+
+def test_a_run_may_end_exactly_when_the_maintenance_starts():
+    s = one([Lot("a", "P", 0, 0, first_step=4)], maintenance=(Window("E1", 15, 20),))
+    assert simulate(s, RulePolicy("FIFO")).runs[0].start == 0
+
+
+def test_after_a_destroyed_run_a_lot_is_at_the_end_of_the_queue():
+    s = one([Lot("a", "P", 0, 0, first_step=4), Lot("b", "P", 3, 0, first_step=4)], breakdowns=(Breakdown("E1", 5, 20),), interruption=RESTART)
+    assert [r.tasks[0][0] for r in simulate(s, RulePolicy("FIFO")).runs] == ["a", "b", "a"]
 
 
 def test_a_projection_knows_nothing_of_the_breakdown(problem):

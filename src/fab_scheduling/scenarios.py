@@ -20,13 +20,14 @@ KINDS = ("normal", "busy", "bottleneck", "breakdowns", "urgent", "combined")
 FACTORIES = ("mini-fab", "synthetic")
 WEIGHTS = ((0.6, 1), (0.9, 2), (1.0, 4))  # 60% of the lots, 30%, 10%
 URGENT_WEIGHT, URGENT_SHARE, URGENT_FLOW = 10, 0.08, (1.2, 1.5)
+INSIDE = {"mini-fab": 12, "synthetic": 18}  # lots that are in the factory at minute 0, but at most half of all
 LOAD = {"normal": 0.80, "busy": 0.92, "bottleneck": 0.92}  # of the busiest group, with full batches and without setups
 FLOW = {"mini-fab": (1.4, 3.0), "synthetic": (1.2, 2.0)}  # due date = release + factor x pure processing time
 
 
 @dataclass(frozen=True)
 class Case:
-    """Which problem? The last four values are for sensitivity analyses."""
+    """Which problem? The last five values are for sensitivity analyses."""
 
     factory: str
     kind: str
@@ -36,10 +37,11 @@ class Case:
     tightness: float = 1.0  # below 1: earlier due dates
     interruption: str = RESUME
     trouble: float = 1.0  # above 1: more breakdowns
+    spread: float = 0.0  # 0.1: real processing times differ by up to 10% from the planned ones, and nobody knows
 
     @property
     def name(self) -> str:
-        extra = "".join(f"-{key}{value}" for key, value, usual in (("load", self.load, None), ("due", self.tightness, 1.0), ("", self.interruption, RESUME), ("trouble", self.trouble, 1.0)) if value != usual)
+        extra = "".join(f"-{key}{value}" for key, value, usual in (("load", self.load, None), ("due", self.tightness, 1.0), ("", self.interruption, RESUME), ("trouble", self.trouble, 1.0), ("spread", self.spread, 0.0)) if value != usual)
         return f"{self.factory}-{self.kind}-{self.lots}-{self.seed}{extra}"
 
 
@@ -151,15 +153,12 @@ def make(case: Case) -> Scenario:
     for product, share in mix.items():
         total += share
         shares.append((total if product != list(mix)[-1] else 1.0, product))
-    inside = min(case.lots // 2, 12)
+    inside = min(case.lots // 2, INSIDE[case.factory])
     for i in range(case.lots):
         product, weight, flow = draw.one_of(shares), draw.one_of(WEIGHTS), draw.uniform(low, high)
         first = draw.whole(0, len(factory.routes[product]) - 2)
         release = round((i - inside) * interval + draw.uniform(0, 0.5 * interval))
-        if i < inside:
-            first, release = first, 0
-        else:
-            first, release = 0, max(0, release)
+        first, release = (first, 0) if i < inside else (0, max(0, release))
         lots.append(Lot(f"L{i:03}", product, release, _due(factory, product, first, release, flow), weight, first_step=first))
     last = max(lot.release for lot in lots)
     if case.kind in ("urgent", "combined"):
@@ -188,4 +187,8 @@ def make(case: Case) -> Scenario:
                     break
                 breakdowns.append(Breakdown(m.name, at, minutes))
                 at += minutes
-    return Scenario(case.name, case.seed, factory, tuple(lots), windows, tuple(breakdowns), last, limit, case.interruption)
+    factors = {}
+    if case.spread:
+        draw = Numbers(case.seed, case.factory, "times")
+        factors = {(lot.name, number): draw.uniform(1 - case.spread, 1 + case.spread) for lot in lots for number in range(len(factory.routes[lot.product]))}
+    return Scenario(case.name, case.seed, factory, tuple(lots), windows, tuple(breakdowns), last, limit, case.interruption, factors=factors)

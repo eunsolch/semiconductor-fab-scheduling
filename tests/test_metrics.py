@@ -1,8 +1,11 @@
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 
 from fab_scheduling.metrics import busiest, level, measure, percentile, queue, visits
-from fab_scheduling.model import Breakdown, Scenario, Trace, Window
+from fab_scheduling.model import RESTART, Breakdown, Lot, Run, Scenario, Trace, Window
+from fab_scheduling.rules import RulePolicy
 from fab_scheduling.scenarios import Case, make
 from fab_scheduling.simulator import simulate
 from fab_scheduling.validator import recompute
@@ -19,7 +22,9 @@ def by_hand(little):
 def test_metrics_of_a_schedule_by_hand(by_hand):
     m = measure(by_hand, Trace(RUNS, ()))
     assert (m["weighted_tardiness"], m["max_tardiness"], m["on_time"], m["makespan"]) == (2 * 55 + 13, 55, pytest.approx(1 / 3), 213)
-    assert m["mean_tardiness"] == pytest.approx(68 / 3) and m["mean_cycle_time"] == pytest.approx((205 + 203 + 45) / 3) and m["p95_cycle_time"] == 205
+    assert m["mean_tardiness"] == pytest.approx(68 / 3) and m["p95_cycle_time"] == 205
+    # Cycle time and flow factor only of a and b, because w was already inside
+    assert (m["whole_routes"], m["mean_cycle_time"], m["flow_factor"]) == (2, pytest.approx((205 + 203) / 2), pytest.approx((205 / 135 + 203 / 95) / 2))
     # From 0 to 200: one lot is finished, two are not. a is inside for 200 minutes, b for 190, w for 45
     assert (m["finished_in_window"], m["unfinished_at_end"], m["throughput_per_day"]) == (1, 2, pytest.approx(7.2)) and m["mean_wip"] == pytest.approx(435 / 200)
     litho, etch, furnace = (m["groups"][g] for g in ("litho", "etch", "furnace"))
@@ -35,7 +40,33 @@ def test_the_queue_and_the_recovery_by_hand(by_hand):
     assert measure(by_hand, Trace(RUNS, ()))["recovery"] == {"breakdowns": 2, "mean_minutes": 15, "longest": 20}
 
 
+def test_a_lot_does_not_wait_inside_a_machine(little):
+    """A breakdown destroys the first run. The lot waits from 5 to 25, and not from 0 on."""
+    s = Scenario("restart", 0, little, (Lot("a", "P", 0, 99, first_step=4),), breakdowns=(Breakdown("E1", 5, 20),), observed=40, interruption=RESTART)
+    trace = Trace((Run("E1", (("a", 4),), 0, 0, 5, done=False), Run("E1", (("a", 4),), 25, 0, 40)), ())
+    m = measure(s, trace)
+    assert queue(s, trace, "etch") == [(5, 1), (25, 0)] and m["groups"]["etch"]["mean_wait"] == 20 and m["groups"]["etch"]["mean_queue"] == 0.5
+    assert m["destroyed"] == 1 and m["recovery"] == {"breakdowns": 1, "mean_minutes": 20, "longest": 20} and m["mean_cycle_time"] is None
+
+
+def test_recovery_and_lots_of_both_kinds_by_hand(little):
+    """E1 breaks at 10 for 20 minutes, with one lot waiting. Two more come, and the queue is short again at 60. The second breakdown is harmless."""
+    lots = (Lot("a", "P", 0, 100, first_step=4), Lot("b", "P", 5, 100, 2, first_step=4), Lot("c", "P", 12, 80, 3, first_step=4), Lot("u", "P", 15, 50, 10, urgent=True, first_step=4))
+    s = Scenario("recovery", 0, little, lots, breakdowns=(Breakdown("E1", 10, 20), Breakdown("E1", 100, 7)), observed=80)
+    trace = simulate(s, RulePolicy("FIFO"))
+    assert [(r.tasks[0][0], r.start, r.end) for r in trace.runs] == [("a", 0, 35), ("u", 35, 50), ("b", 50, 65), ("c", 65, 80)]
+    m = measure(s, trace)
+    assert queue(s, trace, "etch") == [(5, 1), (12, 2), (15, 3), (35, 2), (50, 1), (65, 0)]
+    assert m["recovery"] == {"breakdowns": 1, "mean_minutes": 40, "longest": 40}  # from 10 to 50; the other one is outside of the window
+    assert measure(replace(s, observed=110), trace)["recovery"] == {"breakdowns": 2, "mean_minutes": 23.5, "longest": 40}
+    assert (m["urgent"]["lots"], m["urgent"]["max_tardiness"], m["ordinary"]["lots"], m["ordinary"]["max_tardiness"], m["max_tardiness"]) == (1, 0, 3, 0, 0)
+    late = measure(replace(s, lots=(*lots[:3], replace(lots[3], due=20))), trace)
+    assert (late["urgent"]["weighted_tardiness"], late["ordinary"]["weighted_tardiness"], late["urgent"]["on_time"]) == (300, 0, 0)
+    assert m["finished_in_window"] == 4 and m["unfinished_at_end"] == 0  # c ends exactly at the end of the window
+
+
 def test_small_helpers():
+    assert (percentile(list(range(1, 21)), 0.95), percentile(list(range(1, 21)), 0.90)) == (19, 18)
     assert [percentile([5, 1, 3, 2, 4], s) for s in (0.01, 0.5, 0.95, 1)] == [1, 3, 5, 5]
     assert level([(0, 5), (3, 5), (4, 4), (5, 6)]) == [(0, 1), (3, 2), (5, 1), (6, 0)]
 
@@ -62,4 +93,15 @@ def test_little_s_law_and_other_sums_are_exact(scenario, policy):
     # Every minute in the factory is waiting or being in a machine
     every = visits(scenario, trace)
     assert m["total_cycle_time"] == sum(v["end"] - v["arrived"] for v in every)
+    assert all(v["waits"][0][0] == v["arrived"] and v["waits"][-1][1] == v["start"] and all(a <= b for a, b in v["waits"]) for v in every)
     assert all(0 <= g["utilization"] <= 1 and g["utilization"] + g["down_share"] <= 1 + 1e-9 for g in m["groups"].values())
+
+
+def test_the_95th_percentile_of_twenty_lots(little):
+    """They follow each other on one machine: 10, 20, ... 200 minutes."""
+    from fab_scheduling.model import Factory, Step
+
+    short = Factory("one step", little.machines, {"S": (Step("etch", 10, ("E1",)),)})
+    s = Scenario("twenty", 0, short, tuple(Lot(f"l{i:02}", "S", 0, 999) for i in range(20)), observed=200)
+    m = measure(s, simulate(s, RulePolicy("FIFO")))
+    assert (m["p95_cycle_time"], m["mean_cycle_time"], m["flow_factor"]) == (190, 105, 10.5)

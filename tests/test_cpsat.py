@@ -1,3 +1,4 @@
+import random
 from dataclasses import replace
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from fab_scheduling import cpsat
 from fab_scheduling.cpsat import Answer, Job, Limits, Operation, PlannedRun, Problem, Unit, solve
 
 from .enumeration import best
@@ -114,6 +116,64 @@ def test_the_answer_is_never_worse_than_the_hint():
     good = solve(problem, Limits(work=3))
     again = solve(replace(problem, hint=good.runs), Limits(work=0.02))
     assert again.value <= good.value and again.runs
+
+
+def test_no_order_is_left_out_on_a_machine_with_many_runs():
+    """The first lot fits only at the beginning, but the hint has it behind 41 others."""
+    n = 42
+    others = [Job(f"j{i:02}", 5 + 5 * i, 10 + 5 * i, 4, (Operation(0, 5, ("S",), setup="a"),)) for i in range(n - 1)]
+    jobs = (Job("z", 0, 5, 1, (Operation(0, 5, ("S",), setup="a"),)), *others)
+    hint = (*(PlannedRun("S", ((j.lot, 0),), j.ready) for j in others), PlannedRun("S", (("z", 0),), 5 * n))
+    assert solve(Problem(0, jobs, (Unit("S"),), SETUPS, hint=hint), Limits(work=2)).value == 0
+
+
+@pytest.mark.parametrize("jobs, units, end", [
+    ((Job("a", 0, 0, 1, (Operation(0, 100, ("M",)),)),), (Unit("M", stops=((50, 60), (155, 165))),), 265),
+    ((Job("a", 0, 0, 1, (Operation(4, 80, ("C",)), Operation(5, 315, ("A",)))),), (Unit("C", stops=((60, 180),)), Unit("A", stops=((570, 645),))), 960),
+])
+def test_the_horizon_is_long_enough_for_stops_one_after_the_other(jobs, units, end):
+    assert (solve(Problem(0, jobs, units)).status, solve(Problem(0, jobs, units)).value) == ("OPTIMAL", end)
+
+
+def test_operations_with_and_without_a_setup_state_are_refused():
+    with pytest.raises(ValueError, match="with and without"):
+        solve(Problem(0, (Job("a", 0, 0, 1, (Operation(0, 5, ("S",), setup="a"), Operation(1, 5, ("S",)))),), (Unit("S"),), SETUPS))
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_search_in_neighbourhoods_keeps_every_rule(seed):
+    """Batches, setups and maintenance. The hint makes one lot after the other, so there is much to improve."""
+    draw = random.Random(seed)
+    jobs, hint, at = [], [], 0
+    stops = {"F": ((150, 170), (420, 440)), "S": ((90, 120), (300, 310))}
+
+    def fit(machine, start, minutes):
+        for a, b in stops[machine]:
+            if a < start + minutes and b > start:
+                start = b
+        return start
+
+    state = ""
+    for i in range(7):
+        minutes, need = draw.randint(5, 15), draw.choice(STATES)
+        jobs.append(Job(f"j{i}", draw.randint(0, 40), draw.randint(30, 150), draw.randint(1, 5), (Operation(0, 30, ("F",), family="x"), Operation(1, minutes, ("S",), setup=need))))
+        start = fit("F", max(at, jobs[-1].ready), 30)
+        setup = 0 if state in ("", need) else dict(SETUPS)[state, need]
+        second = fit("S", start + 30, setup + minutes)
+        hint += [PlannedRun("F", ((f"j{i}", 0),), start), PlannedRun("S", ((f"j{i}", 1),), second)]
+        at, state = second + setup + minutes, need
+    problem = Problem(0, tuple(jobs), (Unit("F", 3, stops=stops["F"]), Unit("S", stops=stops["S"])), SETUPS, tuple(hint))
+    worst = results(problem, Answer("", problem.hint))
+    answer = solve(problem, Limits(work=2, complete=0.001))
+    assert answer.steps > 5 and not answer.fault and results(problem, answer) == (answer.value, answer.completion) and answer.value < worst[0]
+    assert answer.value <= 1.02 * solve(replace(problem, hint=()), Limits(work=15)).value  # nearly as good as a long search in the complete problem
+
+
+def test_an_impossible_neighbourhood_is_a_fault(monkeypatch):
+    real = cpsat._search
+    monkeypatch.setattr(cpsat, "_search", lambda model, *rest: ("INFEASIBLE", 1.0, 0.0) if model.free is not None else real(model, *rest))
+    jobs = tuple(Job(f"j{i}", 0, 10, 1 + i % 4, tuple(Operation(s, 5 + (i * s) % 7, ("M1", "M2")) for s in range(4))) for i in range(12))
+    assert solve(Problem(0, jobs, (Unit("M1"), Unit("M2"))), Limits(work=2)).fault == "INFEASIBLE in a neighbourhood"
 
 
 def public(name: str) -> Problem:

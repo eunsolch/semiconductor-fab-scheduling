@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from fab_scheduling.model import Lot, Scenario
+from fab_scheduling.model import Lot, Scenario, Window
 from fab_scheduling.rules import RULES, RulePolicy, RuleSettings, atc, cr, remaining_minutes
 from fab_scheduling.simulator import WAITING, LotView, simulate
 
@@ -80,3 +80,11 @@ def test_a_furnace_waits_for_a_fuller_batch(little):
     assert furnaces(25) == [("ab", 25), ("cd", 50)]  # nobody else can join d any more
     assert furnaces(10**6) == [("abc", 30), ("d", 50)]
     assert furnaces(10**6, [Lot("u", "P", 10, 999, urgent=True)])[0] == ("ua", 10)  # an urgent lot does not wait
+
+
+def test_a_furnace_does_not_wait_until_the_batch_no_longer_fits(little):
+    """60 minutes of work, maintenance at 90: the batch has to start at 30, although it is not full."""
+    lots = (Lot("a", "P", 0, 999), Lot("b", "P", 10, 999), Lot("c", "P", 500, 999))
+    s = Scenario("fits", 0, little, lots, tuple(Window(f, 90, 200) for f in ("F1", "F2")))
+    trace = simulate(s, RulePolicy("FIFO", RuleSettings(batch_patience=10**6)))
+    assert next((r.start, len(r.tasks)) for r in trace.runs if r.machine[0] == "F") == (30, 2)

@@ -1,9 +1,8 @@
 """Choices that are made before the final experiments, on seeds that are used for nothing else.
 
-    python -m benchmarks.pilot rules       # settings of the dispatching rules, about 20 minutes
-    python -m benchmarks.pilot planning    # window, interval and work of the optimization, see docs/protocol.md
+    python -m benchmarks.pilot       # settings of the dispatching rules, about half an hour
 
-Every rule gets the settings that are best for it, separately for each factory and each kind of scenario. The measure is the mean
+Writes ``pilot_rules.json`` and the part "rules" of the settings in the package. Every rule gets the settings that are best for it, separately for each factory and each kind of scenario. The measure is the mean
 weighted tardiness of a size, divided by the best mean of that size, averaged over the sizes.
 """
 from __future__ import annotations
@@ -23,8 +22,8 @@ from fab_scheduling.simulator import simulate
 from fab_scheduling.validator import recompute
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "docs/results"
-SEEDS, SIZES = range(1000, 1008), (40, 100)
+RESULTS, SETTINGS = ROOT / "docs/results", ROOT / "src/fab_scheduling/settings.json"
+SEEDS, SIZES = range(1000, 1010), (50, 100)
 ALWAYS = 10**6
 SETUP = {"mini-fab": (0, 240, 720, ALWAYS), "synthetic": (0, 120, 360, ALWAYS)}
 BATCH = (0, 120, 240, 480, ALWAYS)
@@ -75,12 +74,22 @@ def tune_rules(out: Path, processes: int = 4) -> None:
             found[jobs[i - 1]] = result
             if i % 16 == 0:
                 print(f"{i} of {len(jobs)}", flush=True)
-    (out / "pilot_rules.json").write_text(json.dumps({"commit": commit(), "seeds": list(SEEDS), "sizes": SIZES, "candidates": {f: {r: len(candidates(f, r)) for r in RULES} for f in FACTORIES}, "chosen": choose(found)}, indent=1) + "\n", encoding="utf-8")
+    chosen = choose(found)
+    facts = {"commit": commit(), "seeds": list(SEEDS), "sizes": SIZES, "candidates": {f: {r: len(candidates(f, r)) for r in RULES} for f in FACTORIES}, "chosen": chosen}
+    (out / "pilot_rules.json").write_text(json.dumps(facts, indent=1) + "\n", encoding="utf-8")
+    write_settings(chosen)
+
+
+def write_settings(chosen: dict, path: Path = SETTINGS) -> None:
+    """Puts the chosen rules, and the best one of each scenario, into the settings of the package. The part "planning" stays."""
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    settings["rules"] = {f: {k: c["rules"] for k, c in kinds.items()} for f, kinds in chosen.items()}
+    settings["best_rule"] = {f: {k: c["best_rule"] for k, c in kinds.items()} for f, kinds in chosen.items()}
+    path.write_text(json.dumps(settings, indent=1) + "\n", encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("rules",))
     parser.add_argument("--out", type=Path, default=RESULTS)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

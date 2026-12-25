@@ -14,6 +14,7 @@ LITHO, FURNACE = Machine("L", "litho"), Machine("F", "furnace", 3)
     ((Step("litho", 5, ("L",), family="a"),), "family"),
     ((Step("furnace", 5, ("F",)),), "family"),
     ((Step("furnace", 5, ("F",), family="a", setup="s"),), "not supported"),
+    ((Step("litho", 5, ("L",), setup="a"), Step("litho", 5, ("L",))), "with and without a setup state"),
     ((Step("furnace", 5, ("F",), family="a"), Step("furnace", 6, ("F",), family="a")), "same time"),
 ])
 def test_an_impossible_factory_is_refused(route, message):
