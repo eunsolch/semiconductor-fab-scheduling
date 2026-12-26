@@ -42,7 +42,7 @@ flowchart LR
     simulator -- "only what is known now" --> method{"Method"}
     method -- "start these lots" --> simulator
     method --- rules["Dispatching rules<br/>FIFO, SPT, EDD, CR, ATC"]
-    method --- planner["Planner<br/>1. simulates every rule into the future<br/>2. the solver improves the best plan"]
+    method --- planner["Planner<br/>simulates all rules,<br/>the solver improves<br/>the best plan"]
     simulator -- "schedule" --> validator["Validator<br/>shares no code,<br/>then the measures"]
 ```
 
