@@ -557,6 +557,17 @@ From the pilot: ten seeds, 50 and 100 lots.
 
 **All 4,900 runs were completed.** None failed, ran out of time or memory, or violated a constraint. The 300 runs of the [follow-up](#more-frequent-plans) are not in this table. They were completed, too.
 
+### Measured memory
+
+The highest `peak_mb` in [runs.csv](runs.csv) is 264. The real need can be higher:
+
+- **Compressed memory is missing.** The value is the resident memory of the process and its children, as `ps` reports it. When memory gets scarce, macOS compresses it, and the compressed part no longer counts. In a check on the same MacBook, `ps` showed only 36 to 82 MB for three processes that had each filled 300 MB.
+- **It is read about once a second.** Short peaks can be missed. In 3,530 runs of the rules and of look-ahead the value is 0, because they ended before the first reading. All runs with the solver have a value.
+
+The limit of 3 GB uses the same reading. So "none ran out of memory" means that no run was stopped by this limit. No schedule and no comparison depends on the value.
+
+**One test failed once, probably because of this.** On December 26, 2026, four groups of tests ran at the same time on the MacBook with 8 GB. In one test, a process fills 300 MB and has to be stopped at 200 MB. It was not stopped, ended by itself, and was reported as "failed" instead of "out of memory". The record of that run was not kept. But the test took about a minute longer, as long as this process sleeps, and a monitor that is given too low a value produces the same result. The test passed in all 25 repetitions and in every completed CI run. It was not changed.
+
 ## What differs from the protocol
 
 The [protocol](../protocol.md) was on GitHub before the first final run and has not been changed. This is what turned out differently. The first two parts were begun while the final runs were going on, before anybody had looked at a result. Some of their items were added or corrected in a review when the results were known: the fixed plan (its numbers), Mini-Fab with 20 lots, the due dates (their number), full-knowledge, and the measures that are in no table.

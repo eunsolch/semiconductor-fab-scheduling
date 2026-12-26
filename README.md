@@ -171,7 +171,7 @@ python -m benchmarks.collect --check --out docs/results/follow-up
 python -m benchmarks.report --check
 ```
 
-With Python 3.11, leave out `-c constraints.txt`. The tests take some minutes. The two `collect` commands send all 1,160 schedules of the solver and those of the follow-up through the validator, and simulate all runs of the five rules again. The last one compares the tables with the published runs.
+With Python 3.11, leave out `-c constraints.txt`. The tests take some minutes. On a Mac with little free memory, the test of the memory limit can fail ([why](docs/results/README.md#measured-memory)). The two `collect` commands send all 1,160 schedules of the solver and those of the follow-up through the validator, and simulate all runs of the five rules again. The last one compares the tables with the published runs.
 
 Look-ahead is left out there, because its 640 runs take some minutes more. With `--look-ahead` they are simulated again, too. The columns about plans come from [plans.csv.gz](docs/results/plans.csv.gz), and the tests compare them.
 
@@ -220,6 +220,7 @@ The schedules of the rules and of look-ahead are the same on every computer, and
 - **Five rules.** They were tuned, but dispatching systems in real factories combine more information. Against such a system the gain would probably be smaller.
 - **Few problems for the side questions.** 20 for the main comparison, but only 5 or 10 for 100 lots, the reference and the sensitivity. These results are descriptive.
 - **No proven optimum** for whole schedules, and for most plans not even for their window.
+- **Memory is measured roughly.** `peak_mb` in the results counts only resident memory. macOS compresses memory when it gets scarce, and the compressed part is missing, so the real need can be higher. One test of the memory limit failed once, probably for this reason, while four groups of tests ran at the same time ([details](docs/results/README.md#measured-memory)). No schedule and no comparison depends on this value.
 
 ## References
 
