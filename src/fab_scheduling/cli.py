@@ -58,7 +58,7 @@ def demo(args: argparse.Namespace) -> int:
     records = compare(Case("synthetic", "combined", 15, args.seed), METHODS, 0.5)
     print("\n" + "\n".join(f"{name:<15}{text}" for name, text in MEANING.items()))
     print("\nWeighted tardiness: minutes behind the due date x weight, all lots together. Every schedule was checked by the validator.")
-    print("This is one example and not a result. The experiments are in docs/results.")
+    print("One example, with a quarter of the usual work for the solver so that it is fast. The results are in docs/results.")
     return code(records)
 
 
