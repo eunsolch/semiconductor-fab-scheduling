@@ -4,6 +4,7 @@
     python -m benchmarks.matrix spread --out artifacts/spread.jsonl         # pilot: how much the differences vary
     python -m benchmarks.matrix final --out artifacts/final.jsonl           # the published results
     python -m benchmarks.matrix sensitivity --out artifacts/sensitivity.jsonl
+    python -m benchmarks.matrix follow-up --out artifacts/follow-up.jsonl   # a question that came from the results
 
 The same command continues after an interruption. ``--list`` only counts the jobs.
 """
@@ -26,6 +27,7 @@ SEEDS = {20: 20, 50: 20, 100: 10}
 REFERENCE_SEEDS = 10  # full knowledge, only for the main size
 LARGE = ("normal", "combined")  # the scenarios with 100 lots
 HIDDEN_SEEDS, OTHER_SEEDS = 10, 5  # of the sensitivity analysis
+FOLLOW_UP_SEEDS = range(21, 31)  # used by nothing else
 PILOT = range(1000, 1004)
 SIMPLE = (*RULES, LOOK_AHEAD)
 
@@ -97,7 +99,24 @@ def sensitivity() -> Iterator[Job]:
                     yield Job(case, (LOOK_AHEAD,), replace(settings, **change), label)
 
 
-PLANS = {"planning": planning, "spread": spread, "final": final, "sensitivity": sensitivity}
+def follow_up() -> Iterator[Job]:
+    """Is the loss with hidden times the fault of plans that get old? Not in docs/protocol.md: the question came from the results.
+
+    Written down before these runs. With real times up to 25% off, a plan every 480 minutes, as in all final runs, is compared with
+    one every 60 minutes, on problems that nobody has seen. look-ahead shows it for both factories and two scenarios. dynamic takes
+    more computing time and runs only where the loss was (synthetic, normal). The main question: is the hourly plan still worse
+    than ATC there? 95% intervals over ten pairs, as in the other sensitivity analyses.
+    """
+    for seed, (factory, kind) in itertools.product(FOLLOW_UP_SEEDS, itertools.product(FACTORIES, ("normal", "combined"))):
+        case, settings = Case(factory, kind, MAIN, seed, spread=0.25), chosen(factory, kind)
+        yield Job(case, SIMPLE, settings)
+        yield Job(case, (LOOK_AHEAD,), replace(settings, interval=60), "hourly")
+        if (factory, kind) == ("synthetic", "normal"):
+            yield Job(case, (DYNAMIC,), settings)
+            yield Job(case, (DYNAMIC,), replace(settings, interval=60), "hourly")
+
+
+PLANS = {"planning": planning, "spread": spread, "final": final, "sensitivity": sensitivity, "follow-up": follow_up}
 
 
 def main() -> None:

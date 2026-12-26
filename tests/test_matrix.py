@@ -1,7 +1,7 @@
 from collections import defaultdict
 
 from benchmarks.collect import read_rows
-from benchmarks.matrix import CALM, MAIN, PLANS, SIZES, cells, final, planning, repeats, sensitivity, spread
+from benchmarks.matrix import CALM, MAIN, PLANS, SIZES, cells, final, follow_up, planning, repeats, sensitivity, spread
 from benchmarks.report import RESULTS
 from fab_scheduling.experiments import DYNAMIC, LOOK_AHEAD, METHODS, ORDER, PRIORITY, REFERENCE
 from fab_scheduling.scenarios import FACTORIES, KINDS, make
@@ -41,6 +41,7 @@ def test_the_main_comparison_is_finished_first():
 def test_pilot_and_final_seeds_never_meet():
     seeds = {name: {j.case.seed for j in plan()} for name, plan in PLANS.items()}
     assert max(seeds["final"] | seeds["sensitivity"]) < 1000 <= min(seeds["planning"] | seeds["spread"]) and seeds["sensitivity"] <= seeds["final"]
+    assert not seeds["follow-up"] & set.union(*(found for name, found in seeds.items() if name != "follow-up"))
 
 
 def test_a_sensitivity_analysis_changes_one_thing_and_can_be_made():
@@ -63,6 +64,17 @@ def test_look_ahead_gets_another_interval_together_with_dynamic():
     for label in ("interval/2", "interval*2"):
         assert len(found[label, DYNAMIC]) == 10 and found[label, LOOK_AHEAD] == found[label, DYNAMIC]
     assert not found["work/4", LOOK_AHEAD] and not found["work*4", LOOK_AHEAD]  # it has no solver
+
+
+def test_the_follow_up_changes_only_the_interval():
+    found = defaultdict(set)
+    for j in follow_up():
+        assert j.case.spread == 0.25 and j.case.lots == MAIN and (j.settings.interval == 60) == (j.label == "hourly")
+        for m in j.methods:
+            found[j.case.factory, j.case.kind, m, j.label].add(j.case.seed)
+    assert set(map(frozenset, found.values())) == {frozenset(range(21, 31))}
+    assert {k for k in found if k[2] == DYNAMIC} == {("synthetic", "normal", DYNAMIC, ""), ("synthetic", "normal", DYNAMIC, "hourly")}
+    assert {(f, k) for f, k, m, label in found if m == LOOK_AHEAD and label} == {(f, k) for f in FACTORIES for k in ("normal", "combined")}
 
 
 def test_the_pilots_can_be_repeated_with_the_settings_of_that_time():
