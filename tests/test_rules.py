@@ -82,6 +82,13 @@ def test_a_furnace_waits_for_a_fuller_batch(little):
     assert furnaces(10**6, [Lot("u", "P", 10, 999, urgent=True)])[0] == ("ua", 10)  # an urgent lot does not wait
 
 
+def test_a_furnace_does_not_wait_for_lots_that_another_one_has_just_taken(little):
+    """Four lots at the last step of their family: F1 takes three. Nobody can join the fourth one, so F2 starts it at once."""
+    lots = [Lot(f"q{i}", "Q", 0, 500) for i in range(4)]
+    runs = simulate(Scenario("four", 0, little, tuple(lots), observed=100), RulePolicy("FIFO", RuleSettings(batch_patience=480))).runs
+    assert sorted((r.machine, r.start, len(r.tasks)) for r in runs if r.machine[0] == "F") == [("F1", 0, 3), ("F2", 0, 1)]
+
+
 def test_a_furnace_does_not_wait_until_the_batch_no_longer_fits(little):
     """60 minutes of work, maintenance at 90: the batch has to start at 30, although it is not full."""
     lots = (Lot("a", "P", 0, 999), Lot("b", "P", 10, 999), Lot("c", "P", 500, 999))

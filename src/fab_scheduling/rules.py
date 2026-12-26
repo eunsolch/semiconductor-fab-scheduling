@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .model import Factory, Machine
-from .simulator import WAITING, Decision, LotView, Observation, Start
+from .simulator import PLANNED, WAITING, Decision, LotView, Observation, Start
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ class RulePolicy:
             for family, entries in families.items():
                 batch = entries[: machine.batch]
                 oldest, minutes = min(view.since for _, view, _, _ in entries), entries[0][2].minutes
-                if len(batch) == machine.batch or any(v.lot.urgent for _, v, _, _ in batch) or now.now - oldest >= self.settings.batch_patience or not now.fits(machine.name, minutes + 1) or not self._more_can_come(now, family, waiting):
+                if len(batch) == machine.batch or any(v.lot.urgent for _, v, _, _ in batch) or now.now - oldest >= self.settings.batch_patience or not now.fits(machine.name, minutes + 1) or not self._more_can_come(now, family):
                     ready.append((keys[batch[0][0]][0], len(batch) < machine.batch, keys[batch[0][0]], batch))
                 else:
                     wake.append(min(oldest + self.settings.batch_patience, now.coming.get(machine.name, 10**9) - minutes))
@@ -138,11 +138,9 @@ class RulePolicy:
         return Decision(tuple(starts), min(wake, default=None))
 
     @staticmethod
-    def _more_can_come(now: Observation, family: str, waiting: dict[str, LotView]) -> bool:
-        """Is there a known lot on its way to this family that does not wait for it yet?"""
-        for name, view in now.lots.items():
-            route = now.factory.routes[view.lot.product]
-            later = view.step + (name in waiting or view.state != WAITING and view.state != "planned")
-            if any(s.family == family for s in route[later:]):
+    def _more_can_come(now: Observation, family: str) -> bool:
+        """Is there a known lot on its way to this family? The present step of a lot does not count: it waits already, or runs."""
+        for view in now.lots.values():
+            if any(s.family == family for s in now.factory.routes[view.lot.product][view.step + (view.state != PLANNED) :]):
                 return True
         return False
