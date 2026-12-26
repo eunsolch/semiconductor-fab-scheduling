@@ -570,7 +570,7 @@ The [protocol](../protocol.md) was on GitHub before the first final run and has 
 - **full-knowledge is not only "like dynamic" with more knowledge.** It treats every breakdown as planned maintenance, so no run may start that the breakdown would interrupt. In all other methods the lots stay in the machine, and the work goes on after the repair. For the five rules alone, this makes the weighted tardiness 1% to 14% higher in the synthetic fab and 0% to 4% lower in the Mini-Fab (breakdowns, 50 lots, seeds 1 to 10). So the table probably shows less than the full value of knowing the future, above all in the synthetic fab.
 - **Due dates 20% earlier:** about 7% of the ordinary lots in the synthetic fab cannot be on time (17 of 250), not "about a tenth".
 
-**Changes after the start of the final runs.** A second independent review checked the code while the runs were going on. It found nothing that changes a schedule. Corrected were:
+**Changes after the start of the final runs.** A second independent review checked the code while the runs were going on. Like all reviews of this project, it was done by AI agents and not by people. It found nothing that changes a schedule. Corrected were:
 
 - **Cycle times** counted a few lots that were inside at minute 0, before their first step. Now they count only lots that came later, as the protocol says. All measures were calculated again from the stored schedules.
 - **look-ahead with another planning interval** was missing in the sensitivity analysis. These 20 short runs were added, with the same simulation code. Without them, the interval would have been mixed up with the solver.

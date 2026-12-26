@@ -40,6 +40,35 @@ Both notices belong to the same licence text:
 
 The best known values are those of https://github.com/ScheduleOpt/benchmarks (read on December 25, 2026). No file of that collection is part of this repository.
 
+## Incomplete beta function
+
+`_beta` in `benchmarks/stats.py` calculates the t values of the confidence intervals. It closely follows `incbeta.c` by Lewis Van Winkle (https://github.com/codeplea/incbeta), zlib licence. **It is an altered version and not the original software:** written in Python, with other limits for the accuracy and the number of steps. Earlier commits of this repository contain the function without this notice. It applies to them, too.
+
+```text
+zlib License
+
+Regularized Incomplete Beta Function
+
+Copyright (c) 2016, 2017 Lewis Van Winkle
+http://CodePlea.com
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgement in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+```
+
 ## Not used: SMT2020
 
 The testbed of Kopp, Hassoun, Kalir and Mönch (https://doi.org/10.1109/TSM.2020.3001933) can be downloaded freely, but its website names no terms of use. [docs/sources.md](docs/sources.md) explains why it is not used.
