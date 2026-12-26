@@ -39,12 +39,11 @@ Two factories are simulated. One is an **adaptation of Intel's Mini-Fab** (five 
 ```mermaid
 flowchart LR
     scenario["Problem from a seed<br/>lots, due dates, maintenance,<br/>breakdowns, urgent lots"] --> simulator["Simulator<br/>knows everything"]
+    simulator --> schedule["Schedule"] --> validator["Validator<br/>shares no code"] --> metrics["Measures"]
     simulator -- "only what is known now" --> method{"Method"}
     method -- "start these lots" --> simulator
     method --- rules["Dispatching rules<br/>FIFO, SPT, EDD, CR, ATC"]
-    method --- planner["Planner"]
-    planner --> ahead["Simulate every rule<br/>into the future"] --> solver["CP-SAT improves<br/>the best plan"] --> planner
-    simulator --> schedule["Schedule"] --> validator["Validator<br/>shares no code"] --> metrics["Measures"]
+    method --- planner["Planner<br/>1. simulates every rule into the future<br/>2. the solver improves the best plan"]
 ```
 
 | Method | What it does |
@@ -165,31 +164,33 @@ for rule in ("FIFO", "SPT", "EDD", "CR", "ATC"):
 The schedules of the solver are part of the repository, and those of the rules follow exactly from the seed. So the results can be checked without calculating a new plan:
 
 ```bash
-pip install -c constraints.txt -e ".[report,test]"           # Python 3.12 or later. With 3.11, leave out -c constraints.txt
-python -m pytest                                             # some minutes
-python -m benchmarks.collect --check --out docs/results      # all 1,160 schedules of the solver through the validator, and all runs of the five rules again
+pip install -c constraints.txt -e ".[report,test]"
+python -m pytest
+python -m benchmarks.collect --check --out docs/results
 python -m benchmarks.collect --check --out docs/results/follow-up
-python -m benchmarks.report --check                          # the tables follow from the published runs
+python -m benchmarks.report --check
 ```
 
-The first check leaves out look-ahead, because its 640 runs take some minutes more. With `--look-ahead` they are simulated again, too. The columns about plans come from [plans.csv.gz](docs/results/plans.csv.gz), and the tests compare them.
+With Python 3.11, leave out `-c constraints.txt`. The tests take some minutes. The two `collect` commands send all 1,160 schedules of the solver and those of the follow-up through the validator, and simulate all runs of the five rules again. The last one compares the tables with the published runs.
 
-All runs from the beginning took about 10 hours on a MacBook with an Apple M2 and 8 GB, with one to four at a time. After an interruption, the same command continues:
+Look-ahead is left out there, because its 640 runs take some minutes more. With `--look-ahead` they are simulated again, too. The columns about plans come from [plans.csv.gz](docs/results/plans.csv.gz), and the tests compare them.
+
+All runs from the beginning took about 10 hours on a MacBook with an Apple M2 and 8 GB, with one to four at a time. After an interruption, the same command continues. The last one measures times, so it needs a quiet computer:
 
 ```bash
 python -m benchmarks.matrix final --out artifacts/final.jsonl
 python -m benchmarks.matrix sensitivity --out artifacts/sensitivity.jsonl
 python -m benchmarks.matrix follow-up --out artifacts/follow-up.jsonl
-python -m benchmarks.timing --out artifacts/timing.json      # half an hour, on a quiet computer
+python -m benchmarks.timing --out artifacts/timing.json    # half an hour
 ```
 
 These commands replace the published files with the new runs, and draw the tables and figures again:
 
 ```bash
-python -m benchmarks.collect artifacts/final.jsonl artifacts/sensitivity.jsonl --out docs/results
+python -m benchmarks.collect --out docs/results artifacts/final.jsonl artifacts/sensitivity.jsonl
 python -m benchmarks.collect artifacts/follow-up.jsonl --out docs/results/follow-up
 cp artifacts/timing.json docs/results/
-python -m benchmarks.example --out docs/results              # some minutes
+python -m benchmarks.example --out docs/results
 python -m benchmarks.report
 ```
 
@@ -199,12 +200,12 @@ The schedules of the rules and of look-ahead are the same on every computer, and
 
 ## Structure
 
-```
-src/fab_scheduling/   model, two factories, scenarios, simulator, rules, CP-SAT, rescheduling, validator, measures, experiments, command line
-benchmarks/           pilot, matrix of experiments, solver times, statistics, tables and figures
-tests/                hand-calculated cases, random problems, enumeration, public test problems
-docs/                 model, sources, protocol of the experiments, results, analysis
-```
+| Folder | Content |
+|---|---|
+| [src/fab_scheduling](src/fab_scheduling) | Model, two factories, scenarios, simulator, rules, CP-SAT, rescheduling, validator, measures, experiments, command line |
+| [benchmarks](benchmarks) | Pilot, matrix of experiments, solver times, statistics, tables and figures |
+| [tests](tests) | Hand-calculated cases, random problems, enumeration, public test problems, published numbers |
+| [docs](docs) | [Model](docs/model.md), [sources](docs/sources.md), [protocol](docs/protocol.md), [results](docs/results/README.md), [analysis](docs/analysis.md) |
 
 [CI](.github/workflows/ci.yml) runs the tests on Linux and on Apple Silicon. One more job follows the [installation](#try-it) with the newest versions of all packages. CI runs only on pushes and pull requests, and never runs the experiments.
 
