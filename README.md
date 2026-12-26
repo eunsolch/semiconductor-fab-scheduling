@@ -39,11 +39,11 @@ Two factories are simulated. One is an **adaptation of Intel's Mini-Fab** (five 
 ```mermaid
 flowchart LR
     scenario["Problem from a seed<br/>lots, due dates, maintenance,<br/>breakdowns, urgent lots"] --> simulator["Simulator<br/>knows everything"]
-    simulator --> schedule["Schedule"] --> validator["Validator<br/>shares no code"] --> metrics["Measures"]
     simulator -- "only what is known now" --> method{"Method"}
     method -- "start these lots" --> simulator
     method --- rules["Dispatching rules<br/>FIFO, SPT, EDD, CR, ATC"]
     method --- planner["Planner<br/>1. simulates every rule into the future<br/>2. the solver improves the best plan"]
+    simulator -- "schedule" --> validator["Validator<br/>shares no code,<br/>then the measures"]
 ```
 
 | Method | What it does |
@@ -187,7 +187,8 @@ python -m benchmarks.timing --out artifacts/timing.json    # half an hour
 These commands replace the published files with the new runs, and draw the tables and figures again:
 
 ```bash
-python -m benchmarks.collect --out docs/results artifacts/final.jsonl artifacts/sensitivity.jsonl
+python -m benchmarks.collect --out docs/results \
+    artifacts/final.jsonl artifacts/sensitivity.jsonl
 python -m benchmarks.collect artifacts/follow-up.jsonl --out docs/results/follow-up
 cp artifacts/timing.json docs/results/
 python -m benchmarks.example --out docs/results
