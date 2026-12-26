@@ -1,0 +1,387 @@
+[
+ {
+  "time": "2026-12-26T09:10:43+00:00",
+  "commit": "d5c2055570a84e6db28ee9098eceb3565c438ca2",
+  "environment": {
+   "system": "Darwin arm64",
+   "python": "3.13.7",
+   "processor": "Apple M2",
+   "model": "Mac14,2",
+   "memory_gb": 8,
+   "performance_cores": 4,
+   "efficiency_cores": 4,
+   "macos": "27.3.1",
+   "ortools": "9.15.6755"
+  },
+  "jobs": 100,
+  "most": 2,
+  "settings": {
+   "a59a93cd2cfa": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 720,
+      "batch_patience": 480,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 0,
+      "batch_patience": 480,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 720,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 0,
+      "batch_patience": 120,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 0,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 1.0,
+      "flow_factor": 1.0
+     }
+    },
+    "window": 2880,
+    "interval": 480,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "87fe4a443fd3": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 720,
+      "batch_patience": 480,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 0,
+      "batch_patience": 480,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 720,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 0,
+      "batch_patience": 120,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 0,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 1.0,
+      "flow_factor": 1.0
+     }
+    },
+    "window": 2880,
+    "interval": 60,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "f4f978700598": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 0,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": false,
+      "look_ahead": 3.0,
+      "flow_factor": 2.0
+     }
+    },
+    "window": 2880,
+    "interval": 480,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "b1e0b7dd3fda": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 0,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 720,
+      "batch_patience": 1000000,
+      "by_weight": false,
+      "look_ahead": 3.0,
+      "flow_factor": 2.0
+     }
+    },
+    "window": 2880,
+    "interval": 60,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "19f074a8462c": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 120,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 360,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 0,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 1000000,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 1.0,
+      "flow_factor": 1.0
+     }
+    },
+    "window": 2880,
+    "interval": 480,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "e86dd5ec098d": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 120,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 360,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 0,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 1000000,
+      "batch_patience": 0,
+      "by_weight": false,
+      "look_ahead": 1.0,
+      "flow_factor": 1.0
+     }
+    },
+    "window": 2880,
+    "interval": 60,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "77d4529732c5": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 360,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": false,
+      "look_ahead": 3.0,
+      "flow_factor": 1.0
+     }
+    },
+    "window": 2880,
+    "interval": 480,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   },
+   "bd8882e82d0e": {
+    "rules": {
+     "FIFO": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "SPT": {
+      "setup_patience": 360,
+      "batch_patience": 1000000,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "EDD": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "CR": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": true,
+      "look_ahead": 2.0,
+      "flow_factor": 1.5
+     },
+     "ATC": {
+      "setup_patience": 1000000,
+      "batch_patience": 120,
+      "by_weight": false,
+      "look_ahead": 3.0,
+      "flow_factor": 1.0
+     }
+    },
+    "window": 2880,
+    "interval": 60,
+    "most": 240,
+    "work": 2.0,
+    "workers": 1
+   }
+  }
+ },
+ {
+  "ended": "2026-12-26T09:33:57+00:00",
+  "seconds": 1394,
+  "jobs_done": 100,
+  "concurrency": [
+   {
+    "seconds": 0,
+    "allowed": 2,
+    "free_memory": 68,
+    "thermal": 2,
+    "swap_mb": 710.88
+   }
+  ]
+ }
+]
