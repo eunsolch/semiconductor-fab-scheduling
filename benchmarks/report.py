@@ -17,8 +17,20 @@ from fab_scheduling.rules import RULES
 from fab_scheduling.scenarios import FACTORIES, KINDS
 
 from .collect import middle, read_rows
-from .matrix import CALM, HIDDEN_SEEDS, MAIN, OTHER_SEEDS, REFERENCE_SEEDS, SEEDS, SIZES, VARIANTS, cells, repeats
-from .stats import Comparison, compare, t_quantile
+from .matrix import (
+    CALM,
+    FOLLOW_UP_SEEDS,
+    HIDDEN_SEEDS,
+    MAIN,
+    OTHER_SEEDS,
+    REFERENCE_SEEDS,
+    SEEDS,
+    SIZES,
+    VARIANTS,
+    cells,
+    repeats,
+)
+from .stats import Comparison, compare, sign_test, t_quantile
 from .timing import SETTINGS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +80,7 @@ class Data:
         for r in self.rows:
             if r["commit"].endswith("local changes") or not r["label"] and r["settings"] != marks[r["factory"], r["kind"]]:
                 raise ValueError(f"{r['key']} was made with {'local changes' if 'local' in r['commit'] else 'other settings'}")
+        self.follow_up = {(r["factory"], r["kind"], r["seed"], r["method"], r["label"]): r for r in read_rows(folder / "follow-up/runs.csv")}
         timing = folder / "timing.json"
         self.timing = json.loads(timing.read_text(encoding="utf-8")) if timing.exists() else None
 
@@ -133,6 +146,34 @@ def main_table(data: Data) -> str:
     return table(["Factory", "Scenario", "Best rule of the pilot", "Its weighted tardiness", "look-ahead", "dynamic", "dynamic against the rule", "Verdict", "dynamic against look-ahead", "Does the solver help?"], rows)
 
 
+def brief_table(data: Data) -> str:
+    """The main comparison for the README. Bold is what the protocol calls "better"."""
+    def change(c) -> str:
+        return "not asked" if c is None else str(c) if isinstance(c, Failed) else f"**{percent(c.change)}**" if c.verdict == "better" else f"{percent(c.change)} ({c.verdict})"
+
+    rows = [[FACTORY[factory], kind, number(first.old), number(data.mean(factory, kind, LOOK_AHEAD)), number(first.new), change(first), change(second)] for (factory, kind), (first, second) in data.main().items()]
+    return table(["Factory", "Scenario", "Best rule of the pilot", "look-ahead", "dynamic", "dynamic against the rule", "dynamic against look-ahead"], rows)
+
+
+def pairs_table(data: Data) -> str:
+    """A second look at the main comparison, problem by problem, and against the rule that turned out to be the best one."""
+    def look(old: list, new: list) -> list[str]:
+        p = sign_test(old, new)
+        changes = sorted(b / a - 1 for a, b in zip(old, new) if a)
+        quarter = len(changes) // 4
+        return [f"{sum(b < a for a, b in zip(old, new))} of {len(old)}", "<0.0001" if p < 0.0001 else f"{p:.4f}", f"{percent(middle(changes))} ({percent(middle(changes[:2 * quarter]))} to {percent(middle(changes[-2 * quarter:]))})"]
+
+    rows = []
+    for factory, kind in cells(MAIN):
+        found = attempt(lambda: {m: data.values(factory, kind, m) for m in (*RULES, LOOK_AHEAD, DYNAMIC)})  # noqa: B023  asked at once
+        if isinstance(found, Failed):
+            rows.append([FACTORY[factory], kind, *[str(found)] * 8])
+            continue
+        best = min(RULES, key=lambda rule: (sum(found[rule]), rule != data.best[factory][kind]))  # noqa: B023
+        rows.append([FACTORY[factory], kind, *look(found[data.best[factory][kind]], found[DYNAMIC]), *look(found[LOOK_AHEAD], found[DYNAMIC]), best, interval(data.against(factory, kind, best))])
+    return table(["Factory", "Scenario", "dynamic better than the rule", "p", "Change for one problem: median (middle half)", "dynamic better than look-ahead", "p", "Change for one problem: median (middle half)", "Best rule on these seeds", "dynamic against it"], rows)
+
+
 def methods_table(data: Data, lots: int = MAIN) -> str:
     """Mean weighted tardiness of every usable method. Full knowledge has fewer seeds and a table of its own."""
     rows, usable = [], [m for m in METHOD if m != REFERENCE]
@@ -180,8 +221,8 @@ def delivery_table(data: Data) -> str:
         trio = (data.best[factory][kind], LOOK_AHEAD, DYNAMIC)
         def three(name, form, scale=1.0, factory=factory, kind=kind, trio=trio):
             return " / ".join(number(None if (v := data.mean(factory, kind, m, name)) is None else v * scale, form) for m in trio)
-        rows.append([FACTORY[factory], kind, trio[0], three("on_time", ".0%"), three("max_tardiness", ".1f", 1 / 60), three("mean_cycle_time", ".1f", 1 / 60), three("p95_cycle_time", ".1f", 1 / 60), three("flow_factor", ".2f"), three("makespan", ".1f", 1 / 60)])
-    return table(["Factory", "Scenario", "Rule", "Lots on time", "Largest tardiness, hours", "Mean cycle time, hours", "95th percentile, hours", "Flow factor", "Makespan, hours"], rows)
+        rows.append([FACTORY[factory], kind, trio[0], three("on_time", ".0%"), three("mean_tardiness", ".0f"), three("max_tardiness", ".1f", 1 / 60), three("mean_cycle_time", ".1f", 1 / 60), three("p95_cycle_time", ".1f", 1 / 60), three("flow_factor", ".2f"), three("makespan", ".1f", 1 / 60)])
+    return table(["Factory", "Scenario", "Rule", "Lots on time", "Mean tardiness, minutes", "Largest tardiness, hours", "Mean cycle time, hours", "95th percentile, hours", "Flow factor", "Makespan, hours"], rows)
 
 
 def busiest_group(data: Data, factory: str, kind: str) -> str:
@@ -224,7 +265,7 @@ def utilization_table(data: Data) -> str:
         for group in [name.removeprefix("utilization_") for name, value in run.items() if name.startswith("utilization_") and value is not None]:
             used, setups, down = (" / ".join(number(data.mean(factory, kind, m, f"{name}_{group}", lots), ".1%") for m in methods) for name, methods in (("utilization", trio), ("setup_share", trio), ("down_share", trio[:1])))
             rows.append([FACTORY[factory], kind, trio[0], f"**{group}**" if group == run["bottleneck"] else group, used, setups, down])
-    return table(["Factory", "Scenario", "Rule", "Group (busiest one in bold)", "Work and setups", "Only setups", "Maintenance and repairs"], rows)
+    return table(["Factory", "Scenario", "Rule", "Group (bottleneck by calculation in bold)", "Work and setups", "Only setups", "Maintenance and repairs"], rows)
 
 
 def disruptions_table(data: Data) -> str:
@@ -255,9 +296,9 @@ def solver_table(data: Data) -> str:
     for factory, kind in cells(MAIN):
         runs = [r for r in data.runs(factory, kind, DYNAMIC) if r["status"] == "completed"]
         plans = sum(r["plans"] for r in runs)
-        rows.append([FACTORY[factory], kind, str(plans), f"{sum(r['from_solver'] for r in runs) / plans:.0%}", f"{sum(r['proven'] for r in runs) / plans:.0%}", number(middle([r["median_gap"] for r in runs if r["median_gap"] is not None]), ".0%"),
+        rows.append([FACTORY[factory], kind, str(plans), f"{sum(r['from_solver'] for r in runs) / plans:.0%}", f"{sum(r['proven'] for r in runs) / plans:.0%}", f"{sum(r['without_schedule'] for r in runs) / plans:.0%}", number(middle([r["median_gap"] for r in runs if r["median_gap"] is not None]), ".0%"),
                      number(middle([r["median_plan_seconds"] for r in runs]), ".1f"), number(max(r["longest_plan_seconds"] for r in runs), ".1f"), str(sum(r["faults"] for r in runs)), str(sum(r["braked"] for r in runs))])
-    return table(["Factory", "Scenario", "Plans", "Solver better than every projection", "Proven best for its window", "Median gap", "Median seconds for a plan", "Longest", "Impossible answers", "Stopped by the clock"], rows)
+    return table(["Factory", "Scenario", "Plans", "Solver better than every projection", "Proven best for its window", "CP-SAT alone found no schedule", "Median gap", "Median seconds for a plan", "Longest", "Impossible answers", "Stopped by the clock"], rows)
 
 
 HIDDEN = (("as in the main comparison", {}, ""), ("hidden times up to 10% off", {"spread": 0.1}, ""), ("hidden times up to 25% off", {"spread": 0.25}, ""))
@@ -297,6 +338,23 @@ def _changes(data: Data, kinds, changes, seeds: int) -> str:
 
 def hidden_table(data: Data) -> str:
     return _changes(data, ("normal", "combined"), HIDDEN, HIDDEN_SEEDS)
+
+
+def hourly_table(data: Data) -> str:
+    """The follow-up question: plans every eight hours or every hour, if the real times are up to 25% off."""
+    def values(factory: str, kind: str, method: str, label: str) -> list[float]:
+        found = [data.follow_up[factory, kind, seed, method, label] for seed in FOLLOW_UP_SEEDS]
+        if failed := sum(r["status"] != "completed" for r in found):
+            raise Failed(failed, len(found))
+        return [r["weighted_tardiness"] for r in found]
+
+    rows = []
+    for method, factory, kind in [(LOOK_AHEAD, f, k) for f in FACTORIES for k in ("normal", "combined")] + [(DYNAMIC, "synthetic", "normal")]:
+        rule = data.best[factory][kind]
+        three = [attempt(values, factory, kind, m, label) for m, label in ((rule, ""), (method, ""), (method, "hourly"))]
+        means = [number(v if isinstance(v, Failed) else sum(v) / len(v)) for v in three]
+        rows.append([FACTORY[factory], kind, METHOD[method], rule, *means, *(str(next(v for v in pair if isinstance(v, Failed))) if any(isinstance(v, Failed) for v in pair) else interval(compare(*pair)) for pair in ((three[0], three[1]), (three[0], three[2]), (three[1], three[2])))])
+    return table(["Factory", "Scenario", "Method", "Rule", "Its weighted tardiness", "A plan every 8 hours", "A plan every hour", "Every 8 hours against the rule", "Every hour against the rule", "Every hour against every 8 hours"], rows)
 
 
 def sensitivity_table(data: Data) -> str:

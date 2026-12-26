@@ -19,7 +19,7 @@ classifiers = [
   "Intended Audience :: Manufacturing",
 ]
 # Upper limits, because this repository is not maintained continuously and a later major version may break it.
-dependencies = ["ortools>=9.14,<10"]
+dependencies = ["ortools>=9.15,<10"]
 
 [project.optional-dependencies]
 report = ["matplotlib>=3.8,<4"]

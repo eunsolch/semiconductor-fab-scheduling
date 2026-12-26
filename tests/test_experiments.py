@@ -181,12 +181,17 @@ def test_a_job_that_dies_while_it_sends_is_one_failure(tmp_path, monkeypatch):
     assert run([Job(CASE, ("FIFO", "EDD"), FEW)], tmp_path / "r.jsonl", 1, **CALM) == {"failed": 2}
 
 
+def _runner_without_nohup(folder):
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)  # also if the tests themselves were started with nohup
+    _runner(folder)
+
+
 def _runner_with_nohup(folder):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     _runner(folder)
 
 
-@pytest.mark.parametrize("start, goes_on", [(_runner, False), (_runner_with_nohup, True)])
+@pytest.mark.parametrize("start, goes_on", [(_runner_without_nohup, False), (_runner_with_nohup, True)])
 def test_a_closed_terminal_ends_a_run_unless_nohup_forbids_it(tmp_path, start, goes_on):
     runner = multiprocessing.get_context("spawn").Process(target=start, args=(tmp_path,))
     runner.start()

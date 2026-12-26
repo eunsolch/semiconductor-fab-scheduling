@@ -4,7 +4,8 @@ All rules share the same frame, so that they differ only in how they rank lots:
 
 1. Urgent lots first (or every class of weight, if ``by_weight`` is set).
 2. On machines with setups, lots that need no setup come first, until another lot has waited longer than ``setup_patience``.
-3. A batch machine takes the family of the best lot and fills it up. A batch that is not full waits until its oldest lot has waited
+3. A batch machine fills a batch for each family, in the order of the rule. Of the batches that may start, a full one goes before one
+   that is not full, and then the rank of the best lot decides. A batch that is not full waits until its oldest lot has waited
    ``batch_patience`` minutes, but not if it holds an urgent lot, not if no other lot can join it any more, and not longer than until
    the last minute at which it still fits before the next maintenance.
 4. The rule itself. Ties are broken by arrival at the machine, release, and name.

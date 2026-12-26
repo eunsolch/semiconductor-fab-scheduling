@@ -16,7 +16,7 @@ from .matrix import CALM, HIDDEN_SEEDS, MAIN, REFERENCE_SEEDS, SEEDS, SIZES
 from .report import CONFIDENCE, FACTORY, Data, Failed, changed
 
 RULE, AHEAD, NEW = "#257de0", "#f47230", "#8e2f8f"  # checked for colour-blind readers in all pairs; markers carry the same information
-INK, MUTED, GRID, PALE = "#191919", "#666666", "#e4e4e4", "#b9b9b9"
+INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
 FIRST, SECOND, SETUP, STOP = "#a9cdf5", "#2465b0", "#f2b134", "#d8d8d8"
 SHOWN = {"mini-fab": 2, "synthetic": 2}  # the seed of the examples, fixed before the final runs
 
@@ -27,7 +27,7 @@ def _start(width: float, height: float, *shape, **kwargs):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID, "figure.dpi": 100, "savefig.dpi": 160, "svg.hashsalt": "fab"})
+    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID, "figure.dpi": 100, "savefig.dpi": 160})
     return plt.subplots(*shape, figsize=(width, height), **kwargs)
 
 
@@ -112,8 +112,12 @@ def methods(data: Data, out: Path) -> str:
                 ax.plot(shown[rule] / base, i - 0.18, marker="o", color=RULE, markersize=5, alpha=0.55, markeredgecolor="none")
             for method, colour, marker in kinds:
                 if method in shown:
-                    own = base if method != REFERENCE else data.mean(factory, kind, data.best[factory][kind], seeds=REFERENCE_SEEDS)
-                    ax.plot(shown[method] / own, i + 0.16, marker=marker, color=colour, markersize=7, markeredgecolor="white" if marker != "x" else colour)
+                    place = shown[method] / base
+                    if method == REFERENCE:  # has fewer seeds, so it is placed by its distance to dynamic on the same ones
+                        place = shown[DYNAMIC] / base * shown[method] / data.mean(factory, kind, DYNAMIC, seeds=REFERENCE_SEEDS) if DYNAMIC in shown else None
+                    if place is None:
+                        continue
+                    ax.plot(place, i + 0.16, marker=marker, color=colour, markersize=7, markeredgecolor="white" if marker != "x" else colour, zorder=4 if marker == "x" else 3)
         ax.set_xscale("log")
         ax.xaxis.set_major_locator(FixedLocator([0.25, 0.5, 1, 2, 4, 8]))
         ax.xaxis.set_minor_locator(NullLocator())
@@ -125,7 +129,7 @@ def methods(data: Data, out: Path) -> str:
         _style(ax)
     axes[0].invert_yaxis()
     _legend(fig, [_mark(RULE, "o", "the five rules", alpha=0.55), _mark(AHEAD, "s", "look-ahead"), _mark("#7a7a7a", "v", "plan-order"), _mark("#7a7a7a", "^", "plan-priority"), _mark(NEW, "D", "dynamic"), _mark(INK, "x", "full knowledge")])
-    return _save(fig, "All methods", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots; full knowledge: the first {REFERENCE_SEEDS}, against the rule on the same ones. Fixed plans and full knowledge: only where something unexpected happens.", out / "methods.png")
+    return _save(fig, "All methods", f"Mean of {SEEDS[MAIN]} problems with {MAIN} lots; full knowledge: placed by its ratio to dynamic on the first {REFERENCE_SEEDS}. Fixed plans and full knowledge: only where something unexpected happens.", out / "methods.png")
 
 
 def _bars(ax, scenario: Scenario, trace: Trace, end: int) -> None:

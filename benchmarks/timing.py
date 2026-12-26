@@ -1,6 +1,6 @@
 """How long does the solver need, and how good are its answers, by the size of the problem?
 
-    python -m benchmarks.timing --out artifacts/timing.json     # about 45 minutes; mains power, and no other programs
+    python -m benchmarks.timing --out artifacts/timing.json     # about half an hour; mains power, and no other programs
 
 The problems are planning problems of the pilot seeds at minute 0, cut to a number of operations. One after the other, each is solved
 with one worker (as in the experiments, with several limits of work), with one worker but without the search in neighbourhoods of this

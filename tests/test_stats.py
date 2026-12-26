@@ -1,6 +1,9 @@
+import itertools
+import random
+
 import pytest
 
-from benchmarks.stats import compare, t_quantile
+from benchmarks.stats import compare, sign_test, t_quantile
 
 
 @pytest.mark.parametrize("probability, freedom, value", [
@@ -24,3 +27,18 @@ def test_words_need_an_interval_beside_zero_and_more_than_five_percent():
     assert compare([0.0] * 5, [1, 2, 1, 2, 1]).verdict == "worse" and compare([0.0] * 5, [0.0] * 5).verdict == "equal within 5%"
     with pytest.raises(ValueError):
         compare([1], [1])
+
+
+def test_changing_the_signs_by_hand():
+    # differences -3, -1, 2: of the eight sums 6, 4, 2, 0, 0, -2, -4, -6, six are at least as far from 0 as -2
+    assert sign_test([3, 1, 0], [0, 0, 2]) == 6 / 8
+    assert sign_test([5] * 10, [4] * 10) == 2 / 2**10 and sign_test([5, 6], [5, 6]) == 1
+
+
+def test_changing_the_signs_agrees_with_all_combinations():
+    generator = random.Random(3)
+    for n in (2, 5, 9, 12):
+        old, new = ([generator.randint(0, 50) for _ in range(n)] for _ in range(2))
+        differences = [b - a for a, b in zip(old, new)]
+        sums = [abs(sum(s * d for s, d in zip(signs, differences))) for signs in itertools.product((1, -1), repeat=n)]
+        assert sign_test(old, new) == sum(s >= abs(sum(differences)) for s in sums) / 2**n

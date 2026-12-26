@@ -97,7 +97,7 @@ def test_the_result_does_not_depend_on_the_run_and_the_brake_is_reported():
     assert 0 <= first.bound <= first.value and first.status in ("FEASIBLE", "OPTIMAL")
 
 
-def test_a_hint_is_used(monkeypatch):
+def test_a_hint_is_used():
     jobs = tuple(Job(f"j{i}", 0, 5 * i, 1, (Operation(0, 5, ("M",)),)) for i in range(6))
     runs = tuple(PlannedRun("M", ((f"j{i}", 0),), 5 * i) for i in range(6))
     answer = solve(Problem(0, jobs, (Unit("M"),), hint=runs), ENOUGH)

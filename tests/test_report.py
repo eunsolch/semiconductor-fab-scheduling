@@ -3,12 +3,12 @@ import pytest
 
 from benchmarks import report
 from benchmarks.collect import CASE, table
-from benchmarks.matrix import final, planning, sensitivity, spread
+from benchmarks.matrix import final, follow_up, planning, sensitivity, spread
 from benchmarks.timing import SETTINGS, limits_of
 from fab_scheduling.experiments import DYNAMIC, LOOK_AHEAD, REFERENCE
 
 NUMBERS = ("on_time mean_tardiness max_tardiness mean_cycle_time p95_cycle_time flow_factor makespan observed throughput_per_day mean_wip unfinished_at_end bottleneck_queue bottleneck_wait utilization setup_share mean_batch ordinary_weighted_tardiness "
-           "seconds urgent_weighted_tardiness urgent_on_time recovery plans moved_share mean_shift from_solver median_gap proven median_plan_seconds longest_plan_seconds utilization_E setup_share_E down_share_E utilization_F setup_share_F down_share_F").split()
+           "seconds urgent_weighted_tardiness urgent_on_time recovery plans moved_share mean_shift from_solver median_gap proven median_plan_seconds longest_plan_seconds without_schedule utilization_E setup_share_E down_share_E utilization_F setup_share_F down_share_F").split()
 
 
 def late(method: str, seed: int, label: str = "") -> int:
@@ -26,6 +26,8 @@ def results(folder, found) -> report.Data:
     (folder / "runs.csv").write_text(table(found), encoding="utf-8")
     (folder / "pilot_planning.csv").write_text(table(rows([planning])), encoding="utf-8")
     (folder / "pilot_spread.csv").write_text(table(rows([spread])), encoding="utf-8")
+    (folder / "follow-up").mkdir(exist_ok=True)
+    (folder / "follow-up/runs.csv").write_text(table(rows([follow_up])), encoding="utf-8")
     return report.Data(folder)
 
 
@@ -45,6 +47,23 @@ def test_the_second_question_follows_only_the_answer_better(data):
     for first, second in data.main().values():
         assert first.pairs == 20 and first.verdict == "better" and second.verdict == "equal within 5%"
     assert report.main_table(data).count("**better**") == 12
+
+
+def test_the_second_look_counts_the_problems_and_knows_the_best_rule_of_these_seeds(tmp_path):
+    found = rows()
+    for r in found:  # SPT becomes the best rule of one combination, and dynamic loses there in seed 1
+        if (r["factory"], r["kind"], r["lots"], r["label"]) == ("synthetic", "busy", 50, ""):
+            r["weighted_tardiness"] = 900 * r["seed"] if r["method"] == "SPT" else 5000 if r["method"] == DYNAMIC and r["seed"] == 1 else r["weighted_tardiness"]
+    lines = {line.split(" | ")[1]: line for line in report.pairs_table(results(tmp_path, found)).splitlines() if line.startswith("| Synthetic")}
+    assert "| 20 of 20 | <0.0001 | -50% (-50% to -50%) |" in lines["normal"] and "| ATC |" in lines["normal"]
+    assert "| 19 of 20 |" in lines["busy"] and "| SPT |" in lines["busy"]
+
+
+def test_the_follow_up_compares_both_intervals_on_its_own_seeds(data):
+    lines = report.hourly_table(data).splitlines()[2:]
+    assert [line.split(" | ")[2] for line in lines] == ["look-ahead"] * 4 + ["dynamic"] and "| Synthetic | normal | dynamic |" in lines[-1]
+    rule, eight, one = (sum(late(m, s, label) for s in range(21, 31)) / 10 for m, label in (("ATC", ""), (DYNAMIC, ""), (DYNAMIC, "hourly")))
+    assert f"| ATC | {rule:,.0f} | {eight:,.0f} | {one:,.0f} |" in lines[-1]
 
 
 def test_the_reference_is_compared_on_its_own_seeds(data):

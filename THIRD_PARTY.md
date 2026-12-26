@@ -4,13 +4,13 @@
 
 The adaptation in `src/fab_scheduling/minifab.py` uses the numbers of the slides "Modeling and Control of Reentrant Flows: An Intel Sponsored Project" by K. Tsakalis, D. Rivera, A. Rodriguez, M. Kawski, J. Flores, F. Vargas and M. ElAdl, Arizona State University (https://tsakalis.faculty.asu.edu/present/intel1.pdf). They cite K. Kempf, "Detailed description of a Two-Product, Five-Machine, Six-Step Re-entrant Semiconductor Manufacturing System", Intel, Technology and Manufacturing Group, August 1994, which was not read for this project.
 
-The slides name no licence. Only numbers and rules are used here, in own words and with changes ([docs/model.md](docs/model.md)). No text and no figure was copied. Neither Intel nor Arizona State University has checked or approved this project.
+The slides name no licence. Only numbers and rules are used here, described in our own words and with changes ([docs/model.md](docs/model.md)). No text and no figure was copied. Neither Intel nor Arizona State University has checked or approved this project.
 
 ## Public test problems
 
 They are used only by the tests, in `tests/data/`, without comments and additional spaces.
 
-**`ft06.txt`, `ft10.txt`:** Fisher and Thompson, from OR-Library by J. E. Beasley (https://people.brunel.ac.uk/~mastjjb/jeb/info.html). The library states that the MIT licence applies to all its material:
+**`ft06.txt`:** Fisher and Thompson, from OR-Library by J. E. Beasley (https://people.brunel.ac.uk/~mastjjb/jeb/info.html). Its legal page (http://people.brunel.ac.uk/~mastjjb/jeb/orlib/legal.html) states that the MIT licence applies to all its material:
 
 > Copyright (c) (2010) (J E Beasley)
 

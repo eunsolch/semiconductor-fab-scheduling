@@ -14,11 +14,11 @@ For every operation i of lot j: a start s_i, an end e_i, and one Boolean x_im fo
 So ``solve`` adds a large neighbourhood search: again and again, some operations are released, and all others keep their machine, their
 batch and their order. The solver finds the best place for the released ones. The bound always comes from the complete problem.
 
-Two objectives, one after the other, so that no weight between them is needed: first the smallest sum of w_j T_j, then, without
-making it worse, the smallest sum of completion times. With ``Problem.makespan``, the first objective is the end of the last lot.
+Two objectives: first the smallest sum of w_j T_j, then, without making it worse, the smallest sum of completion times. Where one
+search handles both, the first one has a factor larger than any possible change of the second, so no weight has to be chosen. With ``Problem.makespan``, the first objective is the end of the last lot.
 
 One worker and a limit of deterministic work make the result independent of the speed and the load of the computer. The best
-solution is kept by a callback, because OR-Tools 9.14 and 9.15 can return a worse one when the limit is reached (issue 5827).
+solution is kept by a callback, because OR-Tools 9.15 can return a worse one when the limit is reached (issue 5827).
 """
 from __future__ import annotations
 
@@ -138,7 +138,6 @@ class _Model:
         if problem.hint:  # a schedule that lasts three times as long as a simple rule is of no interest
             last = max(r.start for r in problem.hint) + max(o.minutes for j in problem.jobs for o in j.operations)
             everything = min(everything, now + 3 * (last - now) + longest)
-        self.end_of_time = everything
         self.start, self.end, self.on = {}, {}, {}
         self.of: dict[Task, Operation] = {}
         self.lead, self.follow, self.arcs = {}, {}, {}

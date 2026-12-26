@@ -135,6 +135,8 @@ def _due(factory: Factory, product: str, first: int, release: int, flow: float) 
 def make(case: Case) -> Scenario:
     if case.factory not in FACTORIES or case.kind not in KINDS or case.lots < 1:
         raise ValueError(f"unknown factory or kind, or no lots: {case}")
+    if not all(math.isfinite(v) and v > 0 for v in (1.0 if case.load is None else case.load, case.tightness, case.trouble)):
+        raise ValueError(f"load, tightness and trouble have to be above 0: {case}")
     mini = case.factory == "mini-fab"
     narrow = case.kind == "bottleneck"
     if mini:

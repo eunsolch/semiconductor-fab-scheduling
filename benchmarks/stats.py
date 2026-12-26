@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -83,3 +84,19 @@ def compare(old: Sequence[float], new: Sequence[float], confidence: float = 0.95
     spread = math.sqrt(sum((d - mean) ** 2 for d in differences) / (n - 1))
     half = t_quantile(1 - (1 - confidence) / 2, n - 1) * spread / math.sqrt(n)
     return Comparison(n, sum(old) / n, sum(new) / n, mean, mean - half, mean + half, sum(d < 0 for d in differences), sum(d > 0 for d in differences), confidence)
+
+
+def sign_test(old: Sequence[int], new: Sequence[int]) -> float:
+    """If the method made no difference, each paired difference could as well have the other sign. This is the share of all
+    combinations of signs whose sum is at least as far from 0 as the real one. It needs no normal distribution. Only whole numbers.
+    """
+    differences = [b - a for a, b in zip(old, new, strict=True)]
+    halves = []
+    for part in (differences[::2], differences[1::2]):  # all sums of each half, so that 20 pairs need 2 x 1,024 and not a million
+        sums = [0]
+        for d in part:
+            sums = [s + d for s in sums] + [s - d for s in sums]
+        halves.append(sorted(sums))
+    far = abs(sum(differences))
+    near = sum(bisect_left(halves[1], far - s) - bisect_right(halves[1], -far - s) for s in halves[0]) if far else 0
+    return 1 - near / 2 ** len(differences)

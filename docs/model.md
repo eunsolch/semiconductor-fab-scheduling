@@ -27,6 +27,28 @@ Not modelled: scrapped lots (in the original Mini-Fab, a breakdown destroys the 
 
 **Lots at the start:** half of all lots, but at most 12 (Mini-Fab) or 18 (synthetic), are in the factory at minute 0, before a step drawn at random. The others are released at nearly even intervals.
 
+## The dispatching rules
+
+A free machine takes the waiting lot with the smallest value, with ATC the largest. *t*: now, *d*: due date, *w*: weight, *p*: minutes of this step, *R*: minutes of this and all later steps.
+
+| Rule | Value |
+|---|---|
+| **FIFO** | Arrival at the queue of this step |
+| **SPT** | *p* |
+| **EDD** | *d* |
+| **CR** | (1 + *d* - *t*) / (1 + *R*) before the due date. For late lots 1 / ((1 + *t* - *d*)(1 + *R*)) - 1, so that they come first, and more lateness and more work make a lot more urgent (Rose 2002) |
+| **ATC** | (*w* / *p*) x exp(-max(0, *d* - *t* - *p* - *f* x *L*) / (*k* x *m*)), with *L* the minutes of the later steps and *m* the mean step time of the route. The flow factor *f* and the look-ahead *k* are tuned |
+
+All rules share the same frame:
+
+1. Urgent lots go first, or every class of weight ("heavy lots first").
+2. In lithography, lots that need no setup go first, until another lot has waited longer than the patience for setups.
+3. A furnace takes lots of one family, in the order of the rule, until it is full. A batch that is not full waits until the oldest waiting lot of its family has waited for the patience for batches. It does not wait with an urgent lot, not if no other lot can come, and not beyond the last start before maintenance.
+4. If several batches could start, the class of step 1 decides first. **Then a full batch goes before one that is not full,** and only then the rule decides, with the best lot of each batch.
+5. Everywhere else the rule decides directly. Ties are broken by arrival at the machine, then release, then name. If several machines are free, those that can do fewer kinds of steps choose first.
+
+A patience of 0 means that setups play no role, or that a batch starts at once. Both patiences, "heavy lots first", *f* and *k* are [tuned](results/README.md#settings-of-the-rules).
+
 ## What a method knows
 
 Known: the state of all machines and lots, all routes and times, the maintenance calendar, and the planned releases with their due dates. **Unknown until it happens:** every breakdown, and every urgent lot. During a repair only the mean repair time is known. If the repair takes longer, another quarter of the mean is expected. The [observation](../src/fab_scheduling/simulator.py) that a method gets contains nothing else, and [tests](../tests/test_simulator.py) change the future and check that no earlier decision changes.

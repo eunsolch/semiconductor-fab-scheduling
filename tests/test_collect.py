@@ -1,9 +1,10 @@
 import json
+from dataclasses import replace
 
 import pytest
 
 from benchmarks.collect import SOLVER, collect, read_rows, read_schedules, recheck, row
-from fab_scheduling.experiments import METHODS, Job, load, run
+from fab_scheduling.experiments import METHODS, Job, chosen, load, run
 from fab_scheduling.scenarios import Case
 
 from .test_experiments import CALM, FEW
@@ -46,7 +47,7 @@ def test_a_gap_of_0_is_a_proof_wherever_the_solution_was_found(tmp_path):
     record = load(raw)[0]
     plan = {**record["plans"][0], "status": "FEASIBLE"}
     record["plans"] = [{**plan, "gap": 0.0}, {**plan, "gap": 0.5}, {**plan, "gap": None, "status": "UNKNOWN"}, {**plan, "gap": 0.0, "status": "OPTIMAL"}]
-    assert row(record)["proven"] == 2
+    assert row(record)["proven"] == 2 and row(record)["without_schedule"] == 1
 
 
 def test_a_changed_schedule_is_noticed(tmp_path):
@@ -60,6 +61,38 @@ def test_a_changed_schedule_is_noticed(tmp_path):
     with gzip.open(out / "schedules.jsonl.gz", "wt") as file:
         file.write(json.dumps(entry) + "\n")
     assert any("ends at" in p for p in recheck(out)) and any("other results" in p for p in recheck(out))
+
+
+def test_the_check_notices_every_changed_number(tmp_path):
+    """Also in the runs without a published schedule, which are simulated again."""
+    raw, out = tmp_path / "raw.jsonl", tmp_path / "out"
+    run([Job(Case("mini-fab", "urgent", 4, 3), (method,), chosen("mini-fab", "urgent")) for method in ("ATC", "look-ahead")] + [Job(Case("mini-fab", "urgent", 4, 3), ("dynamic",), replace(chosen("mini-fab", "urgent"), work=0.1), "quick")], raw, 1, **CALM)
+    collect([raw], out)
+    assert recheck(out) == [] == recheck(out, look_ahead=True)
+    good = (out / "runs.csv").read_text().splitlines()
+    names = good[0].split(",")
+    for method, name in (("ATC", "weighted_tardiness"), ("ATC", "on_time"), ("dynamic", "max_tardiness"), ("dynamic", "urgent_mean_tardiness"), ("look-ahead", "mean_cycle_time")):
+        lines = [line.split(",") for line in good]
+        next(line for line in lines if line[names.index("method")] == method)[names.index(name)] = "0.123"
+        (out / "runs.csv").write_text("\n".join(map(",".join, lines)) + "\n")
+        assert [name in p for p in recheck(out, look_ahead=True)] == [True], (method, name)
+        assert bool(recheck(out)) == (method != "look-ahead")
+
+
+def test_the_check_notices_missing_schedules_and_wrong_names(tmp_path):
+    import gzip
+
+    raw, out = tmp_path / "raw.jsonl", tmp_path / "out"
+    run([Job(Case("mini-fab", "normal", 4, 3), ("dynamic", "FIFO"), FEW)], raw, 1, **CALM)
+    collect([raw], out)
+    assert recheck(out) == []
+    good = (out / "runs.csv").read_text()
+    (out / "runs.csv").write_text(good.replace(",FIFO,", ",EDD,"))
+    assert any("does not belong to the key" in p for p in recheck(out))
+    (out / "runs.csv").write_text(good)
+    with gzip.open(out / "schedules.jsonl.gz", "wt") as file:
+        file.write("")
+    assert recheck(out) == ["mini-fab-normal-4-3/dynamic: its schedule is missing"]
 
 
 def test_a_pilot_gives_only_a_table(tmp_path):

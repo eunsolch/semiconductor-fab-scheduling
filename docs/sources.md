@@ -4,7 +4,7 @@ All sources were read on December 25, 2026.
 
 ## Mini-Fab
 
-**Used:** [slides](https://tsakalis.faculty.asu.edu/present/intel1.pdf) by K. Tsakalis and others, Arizona State University. They cite K. Kempf, "Detailed description of a Two-Product, Five-Machine, Six-Step Re-entrant Semiconductor Manufacturing System", Intel, August 1994. The report itself was not available. The slides name no licence. This project uses their numbers in own words and copies neither text nor figures.
+**Used:** [slides](https://tsakalis.faculty.asu.edu/present/intel1.pdf) by K. Tsakalis and others, Arizona State University. They cite K. Kempf, "Detailed description of a Two-Product, Five-Machine, Six-Step Re-entrant Semiconductor Manufacturing System", Intel, August 1994. The report itself was not available. The slides name no licence. This project describes their numbers in its own words and copies neither text nor figures.
 
 **Published versions differ,** so results of different papers cannot be compared without a look at the parameters:
 
@@ -18,7 +18,7 @@ None of these sources gives due dates.
 
 ## SMT2020: not used
 
-[SMT2020](https://doi.org/10.1109/TSM.2020.3001933) by Kopp, Hassoun, Kalir and Mönch is the largest public model of a wafer fab: 105 tool groups, about a thousand machines, and routes of up to 583 steps. It can be [downloaded](https://p2schedgen.fernuni-hagen.de/downloads/simulation) without registration (110 MB). It was not used, for two reasons:
+[SMT2020](https://doi.org/10.1109/TSM.2020.3001933) by Kopp, Hassoun, Kalir and Mönch is a public testbed with four models of a wafer fab, much larger than the factories here: 105 tool groups, about a thousand machines, and routes of up to 583 steps. It can be [downloaded](https://p2schedgen.fernuni-hagen.de/downloads/simulation) without registration (110 MB). It was not used, for two reasons:
 
 - **Unclear terms.** The abstract calls it "open to public use", but neither the website nor the pages around it name a licence. Results that nobody else could check without the data would be of little value, and a published extract would need a permission that does not exist.
 - **Size.** Published simulations cover two years, including one year of warm-up. A part small enough for a constraint program on a laptop would be a new problem, cut out for this project, and not an external validation.
